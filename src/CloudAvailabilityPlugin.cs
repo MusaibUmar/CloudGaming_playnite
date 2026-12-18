@@ -33,6 +33,7 @@ namespace CloudAvailability
         private const string LinkMark = "▶ ";  // links whose name starts with this are managed by the plugin
 
         private readonly string dataDir, stateFile;
+        private readonly UpdateChecker updates;
         private int running;
         public volatile Report LastReport;
         public volatile string LastError;  // shown on the stats screen while there's no report
@@ -54,6 +55,7 @@ namespace CloudAvailability
             settings = new CloudSettingsViewModel(this, dataDir);
             settings.SourceNames = () => PlayniteApi.Database.Sources.Select(x => x.Name).Where(n => !string.IsNullOrWhiteSpace(n)).Distinct().OrderBy(n => n).ToList();
             stateFile = Path.Combine(dataDir, "state.json");
+            updates = new UpdateChecker(api, dataDir, Path.GetDirectoryName(typeof(CloudAvailabilityPlugin).Assembly.Location));
             Properties = new LibraryPluginProperties { HasSettings = true };
         }
 
@@ -62,6 +64,7 @@ namespace CloudAvailability
 
         public override void OnApplicationStarted(OnApplicationStartedEventArgs args)
         {
+            if (S.CheckForUpdates && !S.Quiet) updates.CheckInBackground();
             if (!S.SetupDone) ShowSetup();  // updates when it closes
             else UpdateInBackground(force: false);
         }

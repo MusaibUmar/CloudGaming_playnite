@@ -63,6 +63,7 @@ namespace CloudAvailability
             Text("Settings.ExcludeGenres");
             Label("Check for changes every this many hours (1–168):");
             Text("Settings.UpdateHours", 60);
+            Check("Settings.CheckForUpdates", "Tell me when a new version of this add-on is available (not in quiet mode)");
             // Cloud Dosage's and IGDB's terms: apps showing their data credit and link to them.
             var credit = new TextBlock { Margin = new Thickness(0, 12, 0, 0), Opacity = 0.7 };
             System.Windows.Documents.Hyperlink Link(string text, string url)

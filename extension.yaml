@@ -5,3 +5,6 @@ Version: 0.1
 Module: CloudAvailability.dll
 Type: GameLibrary
 Icon: icon.png
+Links:
+  - Name: GitHub
+    Url: https://github.com/MusaibUmar/CloudGaming_playnite

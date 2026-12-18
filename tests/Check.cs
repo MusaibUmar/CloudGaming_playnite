@@ -207,6 +207,12 @@ static class Check
         Ok(cat.Details.Count > 10000 && hk?.genres?.Count > 0 && hk.cover?.StartsWith("https://images.igdb.com/") == true, "IGDB details from our cloud gaming API");
         var cloudLib = CloudAvailabilityPlugin.CloudLibrary(cat, s);
         Console.WriteLine($"  library games with IGDB details: {cloudLib.Count(kv => cat.DetailsFor(kv.Value[0].Title) != null)} of {cloudLib.Count}");
+        foreach (var svc in new[] { "xbox", "playstation", "luna", "blacknut", "antstream", "sora" })
+        {
+            var mine = cloudLib.Where(kv => kv.Value.Any(o => o.Service == svc)).ToList();
+            var miss = mine.Where(kv => cat.DetailsFor(kv.Value[0].Title) == null).Select(kv => kv.Value[0].Title).ToList();
+            Console.WriteLine($"  IGDB {svc}: {mine.Count - miss.Count} of {mine.Count}; missing e.g. {string.Join(" | ", miss.Take(Environment.GetEnvironmentVariable("SHOW_MISSING") != null ? 60 : 6))}");
+        }
         Console.WriteLine($"  cloud games library: {cloudLib.Count} games, {cloudLib.Count(kv => kv.Value[0].ArrivesOn != null)} coming");
         Ok(cloudLib.ContainsKey("cloud:avowed") && !cloudLib.Values.Any(l => l.Any(o => o.Own)), "cloud library from live data: Avowed in, no stream-your-own offers");
         // How much each rule keeps, so a silent drop (NVIDIA list renamed, ids missing) shows up here.

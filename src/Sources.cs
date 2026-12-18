@@ -27,7 +27,11 @@ namespace CloudAvailability
         public Dictionary<string, string> on { get; set; }  // service -> play link (null = unconfirmed)
     }
     // /igdb.json from our cloud gaming API: IGDB details keyed by IGDB id (built daily on our server; the key never ships).
-    public class IgdbFile { public Dictionary<string, IgdbGame> games { get; set; } }
+    public class IgdbFile
+    {
+        public Dictionary<string, IgdbGame> games { get; set; }
+        public Dictionary<string, string> titles { get; set; }  // Xbox / PS Plus / Luna store title -> IGDB id, for games Cloud Dosage lacks
+    }
     public class IgdbGame
     {
         public string name { get; set; }
@@ -166,7 +170,12 @@ namespace CloudAvailability
             if (s.IsOn("playstation")) Try("PlayStation Plus Premium", () => AddPlayStation(cat, s));
             if (s.UseLuna) Try("Luna", () => AddLuna(cat, s));
             // Details only fill in the library games: a failure here is logged, not an error that holds the library back.
-            try { cat.Details = Json<IgdbFile>(http.Get(s.CloudApiUrl.TrimEnd('/') + "/igdb.json", "igdb.json", s.UpdateHours))?.games ?? cat.Details; }
+            try
+            {
+                var f = Json<IgdbFile>(http.Get(s.CloudApiUrl.TrimEnd('/') + "/igdb.json", "igdb.json", s.UpdateHours));
+                cat.Details = f?.games ?? cat.Details;
+                foreach (var kv in f?.titles ?? new Dictionary<string, string>()) cat.SetIgdb(kv.Key, kv.Value);  // after Cloud Dosage's ids, which win
+            }
             catch (Exception e) { logger.Warn(e, "IGDB details not loaded"); }
             return cat;
         }

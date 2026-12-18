@@ -47,6 +47,7 @@ namespace CloudAvailability
         public bool NotifyArrivals { get; set; } = true;
 
         public bool SetupDone { get; set; } = false;            // first-start setup shown
+        public bool CheckForUpdates { get; set; } = true;       // a GitHub release check once a day (quiet mode still shows nothing)
 
         // --- Updates ---
         public double UpdateHours { get; set; } = 24;
