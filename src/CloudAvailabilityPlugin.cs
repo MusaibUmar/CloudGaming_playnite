@@ -1,0 +1,482 @@
+using Playnite.SDK;
+using Playnite.SDK.Data;
+using Playnite.SDK.Events;
+using Playnite.SDK.Models;
+using Playnite.SDK.Plugins;
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+
+namespace CloudAvailability
+{
+    // Games you own get tags and links for the cloud services that stream your copy (GeForce Now, Boosteroid, ...).
+    // Subscription cloud games (Xbox Cloud Gaming, PS Plus Premium, Luna, Blacknut, ...) become this library's games.
+    public class CloudAvailabilityPlugin : LibraryPlugin
+    {
+        private static readonly ILogger logger = LogManager.GetLogger();
+        private static readonly Guid SteamLibrary = Guid.Parse("cb91dfc9-b977-43bf-8e70-55f46e410fab");
+        private static readonly HashSet<Guid> OurCatalogues = new HashSet<Guid>
+        {
+            Guid.Parse("16a71e6a-5e20-411d-8f90-4c9b45aa8985"), // Game Pass Catalogue
+            Guid.Parse("c9f55bb3-5e73-4894-bfde-bcdadc28f558"), // PS Plus Catalogue
+            Guid.Parse("8e6edfad-5ea7-40e8-a7b9-7d53be7898ef"), // Amazon Luna (Cloud)
+            Guid.Parse("ab027925-ad9e-4ede-ab6a-e2710053830d"), // Luna library
+        };
+        private static readonly Regex SteamLink = new Regex(@"store\.steampowered\.com/app/(\d+)", RegexOptions.Compiled);
+        private const string LinkMark = "▶ ";  // links whose name starts with this are managed by the plugin
+
+        private readonly string dataDir, stateFile;
+        private int running;
+        public volatile Report LastReport;
+        public volatile string LastError;  // shown on the stats screen while there's no report
+
+        public CloudSettingsViewModel settings { get; set; }
+        private CloudSettings S => settings.Settings;
+
+        public override Guid Id { get; } = Guid.Parse("2f7c1d0e-6a3b-4c59-9b1e-5c0a7d3e8f41");
+        public override string Name => LibraryName;
+        public override LibraryClient Client { get; } = null;
+        public override string LibraryIcon { get; } = Path.Combine(Path.GetDirectoryName(typeof(CloudAvailabilityPlugin).Assembly.Location), "icon.png");
+        private const string LibraryName = "Cloud Gaming";
+        private const string Coming = "Coming soon", Leaving = "Leaving soon", Gone = "Not streaming any more";
+        private static readonly HashSet<string> Dated = new HashSet<string> { "xbox", "playstation", "luna" };  // leaving / coming tags only for these
+
+        public CloudAvailabilityPlugin(IPlayniteAPI api) : base(api)
+        {
+            dataDir = GetPluginUserDataPath();
+            settings = new CloudSettingsViewModel(this, dataDir);
+            settings.SourceNames = () => PlayniteApi.Database.Sources.Select(x => x.Name).Where(n => !string.IsNullOrWhiteSpace(n)).Distinct().OrderBy(n => n).ToList();
+            stateFile = Path.Combine(dataDir, "state.json");
+            Properties = new LibraryPluginProperties { HasSettings = true };
+        }
+
+        public override ISettings GetSettings(bool firstRunSettings) => settings;
+        public override UserControl GetSettingsView(bool firstRunSettings) => new CloudSettingsView { DataContext = settings };
+
+        public override void OnApplicationStarted(OnApplicationStartedEventArgs args)
+        {
+            if (!S.SetupDone) ShowSetup();  // updates when it closes
+            else UpdateInBackground(force: false);
+        }
+
+        public void ShowSetup()
+        {
+            var w = PlayniteApi.Dialogs.CreateWindow(new WindowCreationOptions { ShowCloseButton = true, ShowMinimizeButton = false });
+            w.Title = "Where to Play: setup";
+            w.Width = 720; w.Height = 820;
+            w.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            w.Owner = PlayniteApi.Dialogs.GetCurrentAppWindow();
+            settings.BeginEdit();
+            var save = new Button { Content = "Save", Padding = new Thickness(24, 4, 24, 4), Margin = new Thickness(20), HorizontalAlignment = HorizontalAlignment.Right };
+            var saved = false;
+            save.Click += (_, __) =>
+            {
+                if (!settings.VerifySettings(out var errors)) { PlayniteApi.Dialogs.ShowErrorMessage(string.Join("\n", errors), "Where to Play"); return; }
+                saved = true; w.Close();
+            };
+            var dock = new DockPanel();
+            DockPanel.SetDock(save, Dock.Bottom);
+            dock.Children.Add(save);
+            dock.Children.Add(new CloudSettingsView(setup: true) { DataContext = settings });
+            w.Content = dock;
+            w.Closed += (_, __) =>
+            {
+                if (!saved) settings.CancelEdit();  // closed = keep defaults, don't ask again
+                S.SetupDone = true;
+                settings.EndEdit();  // saves and updates
+            };
+            w.Show();
+        }
+        public override void OnLibraryUpdated(OnLibraryUpdatedEventArgs args) => UpdateInBackground(force: true);
+
+        // Update() alone adds and removes this library's games, so a Playnite library update and our own run can't both add one.
+        // Returning what's there keeps Playnite from marking them uninstalled.
+        public override IEnumerable<GameMetadata> GetGames(LibraryGetGamesArgs args) =>
+            PlayniteApi.Database.Games.Where(g => g.PluginId == Id).Select(g => new GameMetadata { GameId = g.GameId, Name = g.Name, IsInstalled = g.IsInstalled }).ToList();
+
+        // Play opens the first "Play on" link: the user's top-ranked service that has the game.
+        public override IEnumerable<PlayController> GetPlayActions(GetPlayActionsArgs args)
+        {
+            if (args.Game.PluginId != Id) yield break;
+            var url = (args.Game.Links ?? new ObservableCollection<Link>()).Where(l => l.Name?.StartsWith(LinkMark + "Play on ") == true).Select(l => SafeUrl(l.Url)).FirstOrDefault(u => u != null);
+            if (url == null) yield break;
+            yield return new AutomaticPlayController(args.Game) { Name = "Play in the browser", Type = AutomaticPlayActionType.Url, Path = url, TrackingMode = TrackingMode.Default };
+        }
+
+        // Links come from our data and Cloud Dosage: only plain https reaches the browser.
+        private static string SafeUrl(string url) =>
+            Uri.TryCreate(url ?? "", UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps && string.IsNullOrEmpty(u.UserInfo) ? u.AbsoluteUri : null;
+
+        public override IEnumerable<MainMenuItem> GetMainMenuItems(GetMainMenuItemsArgs args)
+        {
+            const string section = "@Where to play";
+            yield return new MainMenuItem { MenuSection = section, Description = "Update now", Action = _ => UpdateWithProgress() };
+            yield return new MainMenuItem { MenuSection = section, Description = "Remove this plugin's tags and links", Action = _ => RemoveAll() };
+            yield return new MainMenuItem { MenuSection = section, Description = "Setup: pick your services", Action = _ => ShowSetup() };
+            yield return new MainMenuItem { MenuSection = section, Description = "Settings", Action = _ => PlayniteApi.MainView.OpenPluginSettings(Id) };
+        }
+
+        public override IEnumerable<SidebarItem> GetSidebarItems()
+        {
+            yield return new SidebarItem
+            {
+                Title = "Cloud gaming statistics",
+                Type = SiderbarItemType.View,
+                Icon = new TextBlock { Text = "☁", FontSize = 22, FontFamily = new System.Windows.Media.FontFamily("Segoe UI Symbol") },
+                Opened = () => new StatsView(() => LastReport, () => UpdateWithProgress(showSummary: false), () => LastError,
+                                             () => S.StatsHiddenLibraries ?? (S.StatsHiddenLibraries = new List<string>()), () => SavePluginSettings(S)),
+            };
+        }
+
+        public override IEnumerable<GameMenuItem> GetGameMenuItems(GetGameMenuItemsArgs args)
+        {
+            if (args.Games.Count != 1) yield break;
+            var g = args.Games[0];
+            var links = (g.Links ?? new ObservableCollection<Link>()).Where(l => l.Name?.StartsWith(LinkMark) == true).ToList();
+            foreach (var l in links)
+                yield return new GameMenuItem { MenuSection = "Where to play", Description = l.Name.Substring(LinkMark.Length), Action = _ => System.Diagnostics.Process.Start(l.Url) };
+        }
+
+        // ---------- Update ----------
+
+        public void UpdateInBackground(bool force) => Task.Run(() => SafeUpdate(force, null));
+
+        private void UpdateWithProgress(bool showSummary = true)
+        {
+            PlayniteApi.Dialogs.ActivateGlobalProgress(p => SafeUpdate(true, p),
+                new GlobalProgressOptions("Where to play: checking cloud services and subscriptions…", false) { IsIndeterminate = true });
+            var r = LastReport;
+            if (r != null && showSummary)
+                PlayniteApi.Dialogs.ShowMessage(r.Summary() + (r.Errors.Count > 0 ? "\n\nProblems:\n" + string.Join("\n", r.Errors) : ""), "Where to play");
+        }
+
+        private void SafeUpdate(bool force, GlobalProgressActionArgs progress)
+        {
+            if (Interlocked.Exchange(ref running, 1) == 1) return;  // one run at a time
+            try
+            {
+                var state = LoadState();
+                if (!force && LastReport != null && state.LastRun != null && DateTime.UtcNow - state.LastRun.Value < TimeSpan.FromHours(Math.Max(1, S.UpdateHours))) return;
+                Update(state);
+            }
+            catch (Exception e)
+            {
+                logger.Error(e, "Where to play update failed");
+                LastError = e.Message;
+                if (!S.Quiet) PlayniteApi.Notifications.Add(new NotificationMessage("CloudAvailability_error", "Where to play: update failed: " + e.Message, NotificationType.Error));
+            }
+            finally { Interlocked.Exchange(ref running, 0); }
+        }
+
+        private void Update(State state)
+        {
+            var sources = new Sources(dataDir);
+            var cat = sources.Build(S);
+            var report = new Report { Errors = sources.Errors, CloudSource = sources.CloudSource, CatalogTitles = cat.Count };
+            var db = PlayniteApi.Database;
+
+            var games = db.Games.Where(g => g.PluginId != Id && !(S.SkipCatalogueGames && OurCatalogues.Contains(g.PluginId))).ToList();
+            // Stores you own each title on, across duplicate copies (a Steam copy and a PlayStation copy of one game).
+            var owned = new Dictionary<string, HashSet<string>>();
+            string StoreOf(Game g) => g.PluginId == SteamLibrary ? "steam" : Stores.Of(g.Source?.Name, g.GameId);
+            string Same(Game g) => Titles.Norm(g.Name) is var n && n.Length > 0 ? n : "id:" + g.Id;  // no letters or digits left: itself only
+            foreach (var g in games)
+            {
+                var store = StoreOf(g);
+                if (store == null) continue;
+                var n = Same(g);
+                if (!owned.TryGetValue(n, out var set)) owned[n] = set = new HashSet<string>();
+                set.Add(store);
+            }
+            var none = new HashSet<string>();
+            foreach (var g in games)
+            {
+                owned.TryGetValue(Same(g), out var mine);
+                // Only services that stream your copy: subscription games are this library's own entries.
+                var row = Row.Make("lib:" + g.Id, g.Name, g.Source?.Name ?? "Library", g, cat.Find(g.Name, SteamIdOf(g)).Where(o => o.Own).ToList(), mine ?? none);
+                row.Store = StoreOf(g);
+                report.Rows.Add(row);
+            }
+
+            foreach (var r in report.Rows)  // the user's order: links, report
+            {
+                r.Offers = r.Offers.OrderBy(o => S.Rank(o.Service)).ToList();
+                r.Buy = r.Buy.OrderBy(o => S.Rank(o.Service)).ToList();
+            }
+            if (S.AddTags || S.AddLinks) Apply(report.Rows.Where(r => r.Game != null).ToList());
+            if (sources.Errors.Count == 0) SyncLibrary(cat);  // a failed source must not empty the library
+            else logger.Warn("cloud games library not changed: " + string.Join("; ", sources.Errors));
+            Notify(report, state);
+            state.LastRun = DateTime.UtcNow;
+            SaveState(state);
+            LastReport = report;
+        }
+
+        public static string SteamIdOf(Game g)
+        {
+            if (g.PluginId == SteamLibrary && Regex.IsMatch(g.GameId ?? "", @"^\d+$")) return g.GameId;
+            foreach (var l in g.Links ?? new ObservableCollection<Link>())
+            {
+                var m = SteamLink.Match(l.Url ?? "");
+                if (m.Success) return m.Groups[1].Value;
+            }
+            return null;
+        }
+
+        // Short tag per offer: "Play: GeForce Now", "Play: Xbox Cloud Gaming", ... plus "Leaving soon" / "Coming soon" (Xbox, PlayStation, Luna only).
+        public static IEnumerable<string> TagNames(List<Offer> offers, DateTime today)
+        {
+            foreach (var o in offers)
+            {
+                var dated = Dated.Contains(o.Service);
+                if (o.ArrivesOn != null) { if (dated) yield return Coming; continue; }
+                yield return Service.All.FirstOrDefault(x => x.Code == o.Service && !o.Own)?.Name ?? o.Label;
+                if (dated && o.LastDay != null && DateTime.TryParse(o.LastDay, out var d) && (d - today.Date).TotalDays < 30 && d >= today.Date) yield return Leaving;
+            }
+        }
+
+        // The cloud games library: one game per title across subscription services (not stream-your-own), the user's order first.
+        // A coming offer counts only while no service streams the game yet.
+        public static Dictionary<string, List<Offer>> CloudLibrary(Catalog cat, CloudSettings s) =>
+            cat.Offers.Where(o => o.Cloud && !o.Own && o.Title != null && s.IsOn(o.Service))
+                .GroupBy(o => "cloud:" + Titles.Norm(o.Title))
+                .ToDictionary(g => g.Key, g => (g.Any(o => o.ArrivesOn == null) ? g.Where(o => o.ArrivesOn == null) : g).OrderBy(o => s.Rank(o.Service)).ToList());
+
+        // A coming game is added with "Coming soon". Games that leave every service go, unless played:
+        // those stay with "Not streaming any more", so playtime isn't lost.
+        private void SyncLibrary(Catalog cat)
+        {
+            var db = PlayniteApi.Database;
+            var prefix = S.AddTags && (S.TagPrefix ?? "").Trim().Length > 0 ? S.TagPrefix : null;
+            var wanted = CloudLibrary(cat, S);
+            List<Link> Links(List<Offer> offers) => offers.Where(o => SafeUrl(o.Url) != null).GroupBy(o => o.Service).Select(g => g.First())
+                .Select(o => new Link(LinkMark + (o.ArrivesOn != null ? Service.All.First(x => x.Code == o.Service).Name + " (coming soon)" : "Play on " + TagNames(new List<Offer> { o }, DateTime.Today).First()), SafeUrl(o.Url))).ToList();
+            List<string> Tags(List<Offer> offers) => prefix == null ? new List<string>() : TagNames(offers, DateTime.Today).Distinct().Select(t => prefix + t).ToList();
+
+            using (db.BufferedUpdate())
+            {
+                var managed = prefix == null ? new HashSet<Guid>() : new HashSet<Guid>(db.Tags.Where(t => t.Name?.StartsWith(prefix) == true).Select(t => t.Id));
+                foreach (var g in db.Games.Where(x => x.PluginId == Id).ToList())
+                {
+                    var have = wanted.TryGetValue(g.GameId, out var offers);
+                    wanted.Remove(g.GameId);
+                    if (!have && g.Playtime == 0) { db.Games.Remove(g); continue; }
+                    var tags = (g.TagIds ?? new List<Guid>()).Where(id => !managed.Contains(id))
+                        .Concat((have ? Tags(offers) : prefix == null ? new List<string>() : new List<string> { prefix + Gone }).Select(n => db.Tags.Add(n).Id)).Distinct().ToList();
+                    var links = (g.Links ?? new ObservableCollection<Link>()).Where(l => l.Name?.StartsWith(LinkMark) != true).Concat(have ? Links(offers) : new List<Link>()).ToList();
+                    var playable = have && offers.Any(o => o.ArrivesOn == null);
+                    if (g.IsInstalled == playable && new HashSet<Guid>(tags).SetEquals(g.TagIds ?? new List<Guid>())
+                        && links.Select(l => l.Name + l.Url).SequenceEqual((g.Links ?? new ObservableCollection<Link>()).Select(l => l.Name + l.Url))) continue;
+                    g.TagIds = tags;
+                    g.Links = new ObservableCollection<Link>(links);
+                    g.IsInstalled = playable;  // "installed" = Play works; a coming game can't be played yet
+                    db.Games.Update(g);
+                }
+                foreach (var kv in wanted)
+                    db.ImportGame(new GameMetadata
+                    {
+                        GameId = kv.Key, Name = kv.Value[0].Title, Source = new MetadataNameProperty(LibraryName), IsInstalled = kv.Value[0].ArrivesOn == null,
+                        Tags = new HashSet<MetadataProperty>(Tags(kv.Value).Select(t => new MetadataNameProperty(t))),
+                        Links = Links(kv.Value),
+                    }, this);
+                // Tags nobody uses any more (old "Play: Game Pass" and the like) go too.
+                var used = new HashSet<Guid>(db.Games.SelectMany(x => x.TagIds ?? new List<Guid>()));
+                foreach (var id in managed.Where(id => !used.Contains(id)).ToList()) db.Tags.Remove(id);
+            }
+        }
+
+        private void Apply(List<Row> rows)
+        {
+            var db = PlayniteApi.Database;
+            var prefix = S.TagPrefix ?? "";
+            var tagsOn = S.AddTags && prefix.Trim().Length > 0;  // never manage un-prefixed tags
+            using (db.BufferedUpdate())
+            {
+                var managed = tagsOn ? new HashSet<Guid>(db.Tags.Where(t => t.Name?.StartsWith(prefix) == true).Select(t => t.Id)) : new HashSet<Guid>();
+                var untagged = new HashSet<string>(S.UntaggedSources ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
+                foreach (var r in rows)
+                {
+                    var g = r.Game;
+                    var changed = false;
+                    var offers = untagged.Contains(g.Source?.Name ?? "") ? new List<Offer>() : r.Offers;  // removes ours from those libraries
+                    if (tagsOn)
+                    {
+                        var wanted = TagNames(offers, DateTime.Today).Distinct().Select(n => db.Tags.Add(prefix + n).Id).ToList();
+                        foreach (var id in wanted) managed.Add(id);
+                        var keep = (g.TagIds ?? new List<Guid>()).Where(id => !managed.Contains(id)).ToList();
+                        var now = keep.Concat(wanted).Distinct().ToList();
+                        if (!now.OrderBy(x => x).SequenceEqual((g.TagIds ?? new List<Guid>()).OrderBy(x => x))) { g.TagIds = now; changed = true; }
+                    }
+                    if (S.AddLinks)
+                    {
+                        var wantedLinks = offers.Where(o => o.Url != null && o.ArrivesOn == null)
+                            .Select(o => new Link(LinkMark + (o.Cloud ? "Play on " + o.Label : o.Label), o.Url)).ToList();
+                        var old = (g.Links ?? new ObservableCollection<Link>()).ToList();
+                        var kept = old.Where(l => l.Name?.StartsWith(LinkMark) != true).ToList();
+                        var current = old.Where(l => l.Name?.StartsWith(LinkMark) == true).Select(l => l.Name + l.Url).OrderBy(x => x);
+                        if (!current.SequenceEqual(wantedLinks.Select(l => l.Name + l.Url).OrderBy(x => x)))
+                        { g.Links = new ObservableCollection<Link>(kept.Concat(wantedLinks)); changed = true; }
+                    }
+                    if (changed) db.Games.Update(g);
+                }
+            }
+        }
+
+        private void RemoveAll()
+        {
+            var db = PlayniteApi.Database;
+            var prefix = S.TagPrefix ?? "";
+            using (db.BufferedUpdate())
+            {
+                var managed = prefix.Trim().Length > 0 ? new HashSet<Guid>(db.Tags.Where(t => t.Name?.StartsWith(prefix) == true).Select(t => t.Id)) : new HashSet<Guid>();
+                foreach (var g in db.Games.ToList())
+                {
+                    var tags = (g.TagIds ?? new List<Guid>()).Where(id => !managed.Contains(id)).ToList();
+                    var links = (g.Links ?? new ObservableCollection<Link>()).Where(l => l.Name?.StartsWith(LinkMark) != true).ToList();
+                    if (tags.Count != (g.TagIds?.Count ?? 0) || links.Count != (g.Links?.Count ?? 0))
+                    {
+                        g.TagIds = tags;
+                        g.Links = new ObservableCollection<Link>(links);
+                        db.Games.Update(g);
+                    }
+                }
+                foreach (var id in managed) db.Tags.Remove(id);
+            }
+            PlayniteApi.Dialogs.ShowMessage("Removed every tag starting with \"" + prefix + "\" and every \"" + LinkMark + "\" link.", "Where to play");
+        }
+
+        // ---------- Alerts ----------
+
+        private void Notify(Report report, State state)
+        {
+            var first = state.Seen.Count == 0;
+            var arrived = new List<string>();
+            foreach (var r in report.Rows)
+            {
+                var all = r.All.ToList();
+                var keys = all.Select(o => o.Key).ToList();
+                state.Seen.TryGetValue(r.Key, out var before);
+                foreach (var o in Alerts.Arrived(all, before, first || before == null).Where(o => S.Alerts(o.Service)))
+                    arrived.Add($"{r.Title}: {(o.ArrivesOn != null ? "coming to " + o.Label + " on " + o.ArrivesOn : "now on " + o.Label)}{(r.Buy.Contains(o) ? " (needs: " + Stores.Needs(o.Service) + ")" : "")}");
+                state.Seen[r.Key] = keys;
+            }
+            if (S.NotifyArrivals && arrived.Count > 0) Post("CloudAvailability_arrived", "Where to play: " + arrived.Count + " new", arrived);
+            report.NewThisRun = arrived;
+        }
+
+        private void Post(string id, string head, List<string> lines)
+        {
+            if (S.Quiet) return;  // quiet = no notifications at all; the report still shows what's new
+            PlayniteApi.Notifications.Add(new NotificationMessage(id + "_" + DateTime.UtcNow.Ticks,
+                head + ": " + string.Join("; ", lines.Take(6)) + (lines.Count > 6 ? $" and {lines.Count - 6} more" : ""),
+                NotificationType.Info));
+        }
+
+        // ---------- State and report ----------
+
+        public class State
+        {
+            public DateTime? LastRun { get; set; }
+            public Dictionary<string, List<string>> Seen { get; set; } = new Dictionary<string, List<string>>();
+        }
+
+        private State LoadState()
+        {
+            try { return File.Exists(stateFile) ? Serialization.FromJsonFile<State>(stateFile) ?? new State() : new State(); }
+            catch (Exception e) { logger.Warn(e, "state unreadable, starting over"); return new State(); }
+        }
+
+        private void SaveState(State s)
+        {
+            Directory.CreateDirectory(dataDir);
+            File.WriteAllText(stateFile + ".tmp", Serialization.ToJson(s));
+            if (File.Exists(stateFile)) File.Delete(stateFile);
+            File.Move(stateFile + ".tmp", stateFile);
+        }
+
+    }
+
+    public class Row
+    {
+        public string Key, Title, From;
+        public string Store;  // the store this library copy is from (null: a source we can't tell)
+        public Game Game;
+        public List<Offer> Offers = new List<Offer>();  // playable now: in a catalogue, or your copy is on a store the service accepts
+        public List<Offer> Buy = new List<Offer>();     // stream-your-own services that would take a copy from another store
+
+        public static Row Make(string key, string title, string from, Game game, List<Offer> found, ICollection<string> ownedStores)
+        {
+            var now = found.Where(o => !o.Own || Stores.CopyStores(o).Any(ownedStores.Contains)).ToList();
+            return new Row
+            {
+                Key = key, Title = title, From = from, Game = game, Offers = now,
+                Buy = found.Where(o => !now.Contains(o) && Stores.CopyStores(o).Length > 0).ToList(),
+            };
+        }
+        public IEnumerable<Offer> All => Offers.Concat(Buy);
+    }
+
+    // One game you own: copies of one title on several stores merge (their stores add up), and only cloud offers available now count.
+    public class OwnedGame
+    {
+        public string Title;
+        public ICollection<string> Stores;
+        public List<Offer> Cloud;
+        public bool Streams(Offer o) => CloudAvailability.Stores.CopyStores(o).Any(Stores.Contains);  // with your own copy
+    }
+
+    public class Report
+    {
+        public List<Row> Rows = new List<Row>();
+        public List<string> Errors = new List<string>();
+        public List<string> NewThisRun = new List<string>();
+        public string CloudSource;
+        public int CatalogTitles;
+        public DateTime At = DateTime.Now;
+
+        public static string Name(Offer o) => CloudAvailabilityPlugin.TagNames(new List<Offer> { o }, DateTime.Today).First();
+
+        private static List<KeyValuePair<string, int>> Tally(IEnumerable<IEnumerable<Offer>> perGame) => perGame
+            .SelectMany(offers => offers.Select(Name).Distinct())
+            .GroupBy(n => n).Select(g => new KeyValuePair<string, int>(g.Key, g.Count()))
+            .OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key).ToList();
+
+        // Library names (Playnite sources) with how many copies each has.
+        public List<KeyValuePair<string, int>> Libraries() => Rows.GroupBy(r => r.From)
+            .Select(g => new KeyValuePair<string, int>(g.Key, g.Count())).OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key).ToList();
+
+        // Games you own, from the copies `include` keeps (all by default): only those copies' stores count.
+        public List<OwnedGame> Owned(Func<Row, bool> include = null) => Rows.Where(r => include == null || include(r))
+            .GroupBy(r => Titles.Norm(r.Title) is var n && n.Length > 0 ? n : r.Key)
+            .Select(g => new OwnedGame
+            {
+                Title = g.First().Title,
+                Stores = new HashSet<string>(g.Select(r => r.Store).Where(x => x != null)),
+                Cloud = g.SelectMany(r => r.All).Where(o => o.Cloud && o.ArrivesOn == null).Distinct().ToList(),
+            }).ToList();
+
+        // Per cloud service: games you own that it streams with your copy, and games it has in a subscription (no copy needed).
+        public static List<KeyValuePair<string, int>> WithYourCopy(List<OwnedGame> games) => Tally(games.Select(g => g.Cloud.Where(g.Streams)));
+        public static List<KeyValuePair<string, int>> InSubscriptions(List<OwnedGame> games) => Tally(games.Select(g => g.Cloud.Where(o => !o.Own)));
+
+        // Library copies whose own store streams somewhere, per Playnite library (shows e.g. how few GOG copies stream).
+        // Highest number of streaming copies first.
+        public List<Tuple<string, int, int>> ByLibrary(Func<Row, bool> include = null) => Rows.Where(r => include == null || include(r)).GroupBy(r => r.From)
+            .Select(g => Tuple.Create(g.Key, g.Count(r => r.Store != null && r.All.Any(o => o.Cloud && o.ArrivesOn == null && Stores.CopyStores(o).Contains(r.Store))), g.Count()))
+            .OrderByDescending(t => t.Item2).ThenByDescending(t => t.Item3).ThenBy(t => t.Item1).ToList();
+
+
+        public string Summary()
+        {
+            var lib = Owned();
+            return $"{lib.Count(g => g.Cloud.Any(g.Streams))} of {lib.Count} games you own stream on a cloud service with your copy.";
+        }
+    }
+}
