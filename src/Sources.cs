@@ -23,7 +23,22 @@ namespace CloudAvailability
         public string title { get; set; }
         public string slug { get; set; }
         public string steam { get; set; }
+        public string igdb { get; set; }
         public Dictionary<string, string> on { get; set; }  // service -> play link (null = unconfirmed)
+    }
+    // /igdb.json from our cloud gaming API: IGDB details keyed by IGDB id (built daily on our server; the key never ships).
+    public class IgdbFile { public Dictionary<string, IgdbGame> games { get; set; } }
+    public class IgdbGame
+    {
+        public string name { get; set; }
+        public List<string> genres { get; set; }
+        public List<string> themes { get; set; }
+        public List<string> modes { get; set; }
+        public string summary { get; set; }
+        public string cover { get; set; }
+        public string released { get; set; }   // yyyy-MM-dd
+        public List<string> developers { get; set; }
+        public List<string> publishers { get; set; }
     }
     public class SubsFile
     {
@@ -150,6 +165,9 @@ namespace CloudAvailability
             if (s.IsOn("xbox")) Try("Xbox Cloud Gaming", () => AddXbox(cat, s));
             if (s.IsOn("playstation")) Try("PlayStation Plus Premium", () => AddPlayStation(cat, s));
             if (s.UseLuna) Try("Luna", () => AddLuna(cat, s));
+            // Details only fill in the library games: a failure here is logged, not an error that holds the library back.
+            try { cat.Details = Json<IgdbFile>(http.Get(s.CloudApiUrl.TrimEnd('/') + "/igdb.json", "igdb.json", s.UpdateHours))?.games ?? cat.Details; }
+            catch (Exception e) { logger.Warn(e, "IGDB details not loaded"); }
             return cat;
         }
 
@@ -205,10 +223,12 @@ namespace CloudAvailability
             var local = !string.IsNullOrWhiteSpace(s.CloudIndexPath);
             if (local && !File.Exists(s.CloudIndexPath)) throw new Exception("cloud index not found at " + s.CloudIndexPath);
             var idx = Json<CloudIndex>(local ? File.ReadAllText(s.CloudIndexPath)
-                : http.Get(s.SubsApiUrl.TrimEnd('/') + "/clouddosage/index.json", "cloud_index.json", s.UpdateHours));
+                : http.Get(s.CloudApiUrl.TrimEnd('/') + "/index.json", "cloud_index.json", s.UpdateHours));
             CloudSource = "index made " + (idx.generated_at?.Length >= 10 ? idx.generated_at.Substring(0, 10) : "?");
             var names = idx.services ?? new Dictionary<string, string>();
             foreach (var g in idx.games ?? new List<CloudGame>())
+            {
+                if (g.igdb != null) cat.SetIgdb(g.title, g.igdb);
                 foreach (var kv in g.on ?? new Dictionary<string, string>())
                 {
                     if (s.HiddenServices.Contains(kv.Key) || kv.Key == "luna") continue;  // Luna comes from our own data (fresher), or is off
@@ -222,6 +242,7 @@ namespace CloudAvailability
                         Own = Stores.Byo(kv.Key),
                     });
                 }
+            }
         }
 
         // NVIDIA's live games list (the one nvidia.com/geforce-now/games uses): every game with the stores GeForce Now streams it

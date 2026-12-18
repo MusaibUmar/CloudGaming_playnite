@@ -109,6 +109,12 @@ namespace CloudAvailability
         }
 
         public int Count => byTitle.Count;
+
+        // IGDB details for a title, through Cloud Dosage's IGDB ids (Xbox, PlayStation and Luna games match by title).
+        private readonly Dictionary<string, string> igdbIds = new Dictionary<string, string>();
+        public Dictionary<string, IgdbGame> Details = new Dictionary<string, IgdbGame>();
+        public void SetIgdb(string title, string id) { var n = Titles.Norm(title); if (n.Length > 0 && !igdbIds.ContainsKey(n)) igdbIds[n] = id; }
+        public IgdbGame DetailsFor(string title) => igdbIds.TryGetValue(Titles.Norm(title), out var id) && Details.TryGetValue(id, out var d) ? d : null;
         public IEnumerable<Offer> Offers => byTitle.Values.SelectMany(l => l).Distinct();
     }
 

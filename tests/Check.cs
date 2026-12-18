@@ -88,6 +88,11 @@ static class Check
         Ok(lib.Keys.OrderBy(k => k).SequenceEqual(new[] { "cloud:avowed", "cloud:fable", "cloud:legoparty" }), "cloud library: subscription games only, services that are off left out: " + string.Join(", ", lib.Keys));
         Ok(lib["cloud:avowed"].Select(o => o.Service).SequenceEqual(new[] { "luna", "xbox" }), "one game for both services, the user's order first");
         Ok(lib["cloud:fable"].Single().ArrivesOn != null && lib["cloud:legoparty"].Single().ArrivesOn == null, "coming only until it streams");
+        cat3.SetIgdb("Avowed", "1"); cat3.SetIgdb("Fable", "2");
+        cat3.Details["1"] = new IgdbGame { genres = new List<string> { "Role-playing (RPG)" }, themes = new List<string> { "Fantasy" } };
+        cat3.Details["2"] = new IgdbGame { genres = new List<string> { "Adventure" }, themes = new List<string> { "Horror" } };
+        var noRpg = CloudAvailabilityPlugin.CloudLibrary(cat3, new CloudSettings { HiddenServices = new List<string> { "blacknut" }, ExcludeGenres = " rpg , horror" });
+        Ok(noRpg.Keys.SequenceEqual(new[] { "cloud:legoparty" }), "genre filter: 'rpg' and 'horror' match IGDB genres and themes; games without details stay");
 
         var now = new List<Offer> { new Offer { Service = "gfn", Own = true }, new Offer { Service = "boosteroid", Own = true } };
         Ok(Alerts.Arrived(now, new[] { "gfn" }, false).Single().Service == "boosteroid", "arrival found");
@@ -197,7 +202,11 @@ static class Check
         Console.WriteLine($"  Xbox Cloud Gaming: Ultimate {ult}, Essential {Subs(ess, "xbox")}; Luna Premium {Subs(Gb(), "luna")}, Standard {Subs(prime, "luna")}; PS Plus Premium {Subs(Gb(), "playstation")}");
         Ok(ult > 300 && Subs(ess, "xbox") < ult && Subs(old, "xbox") == ult, "Game Pass plan: Essential streams fewer; an old PC Game Pass save reads as Ultimate");
         Ok(Subs(prime, "luna") > 0 && Subs(prime, "luna") < Subs(Gb(), "luna") && Subs(Gb(), "playstation") > 100, "Luna plan filters; PS Plus Premium cloud games loaded");
+        var hk = cat.DetailsFor("Hollow Knight");
+        Console.WriteLine($"  IGDB details: {cat.Details.Count} games; Hollow Knight: {string.Join(", ", hk?.genres ?? new List<string>())} | {hk?.cover}");
+        Ok(cat.Details.Count > 10000 && hk?.genres?.Count > 0 && hk.cover?.StartsWith("https://images.igdb.com/") == true, "IGDB details from our cloud gaming API");
         var cloudLib = CloudAvailabilityPlugin.CloudLibrary(cat, s);
+        Console.WriteLine($"  library games with IGDB details: {cloudLib.Count(kv => cat.DetailsFor(kv.Value[0].Title) != null)} of {cloudLib.Count}");
         Console.WriteLine($"  cloud games library: {cloudLib.Count} games, {cloudLib.Count(kv => kv.Value[0].ArrivesOn != null)} coming");
         Ok(cloudLib.ContainsKey("cloud:avowed") && !cloudLib.Values.Any(l => l.Any(o => o.Own)), "cloud library from live data: Avowed in, no stream-your-own offers");
         // How much each rule keeps, so a silent drop (NVIDIA list renamed, ids missing) shows up here.

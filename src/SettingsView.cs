@@ -59,15 +59,24 @@ namespace CloudAvailability
             Check("Settings.NotifyArrivals", "When one of your games starts streaming with your copy somewhere");
 
             Header("Advanced");
+            Label("Leave out cloud games with these genres or themes (comma-separated, e.g. RPG, Horror, Sport):");
+            Text("Settings.ExcludeGenres");
             Label("Check for changes every this many hours (1–168):");
             Text("Settings.UpdateHours", 60);
-            // Cloud Dosage's terms: public apps link back to them.
+            // Cloud Dosage's and IGDB's terms: apps showing their data credit and link to them.
             var credit = new TextBlock { Margin = new Thickness(0, 12, 0, 0), Opacity = 0.7 };
+            System.Windows.Documents.Hyperlink Link(string text, string url)
+            {
+                var link = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run(text)) { NavigateUri = new System.Uri(url) };
+                link.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "TextBrush");
+                link.RequestNavigate += (s, e) => { try { System.Diagnostics.Process.Start(e.Uri.AbsoluteUri); } catch { } };
+                return link;
+            }
             credit.Inlines.Add("Cloud streaming data from ");
-            var link = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run("Cloud Dosage")) { NavigateUri = new System.Uri("https://clouddosage.com/games") };
-            link.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "TextBrush");
-            link.RequestNavigate += (s, e) => { try { System.Diagnostics.Process.Start(e.Uri.AbsoluteUri); } catch { } };
-            credit.Inlines.Add(link);
+            credit.Inlines.Add(Link("Cloud Dosage", "https://clouddosage.com/games"));
+            credit.Inlines.Add(". Game details from ");
+            credit.Inlines.Add(Link("IGDB.com", "https://www.igdb.com"));
+            credit.Inlines.Add(".");
             panel.Children.Add(credit);
         }
 

@@ -31,7 +31,7 @@ namespace CloudAvailability
         public string XboxPlan() => GamePassPlan == "essential" || GamePassPlan == "premium" ? GamePassPlan : "ultimate";
         public bool LunaWants(string category) => category == "standard" || category == "premium" && LunaPlan != "standard" && LunaPlan != "prime";
 
-        // --- Cloud Dosage index: our daily copy at {SubsApiUrl}/clouddosage/index.json; a local file here overrides it ---
+        // --- Cloud Dosage index and IGDB details: our cloud gaming API ({CloudApiUrl}/index.json, /igdb.json); a local index file overrides it ---
         public string CloudIndexPath { get; set; } = "";
         public bool IncludeUnconfirmed { get; set; } = false;   // services Cloud Dosage lists without a link
 
@@ -52,6 +52,16 @@ namespace CloudAvailability
         public double UpdateHours { get; set; } = 24;
         public string SubsApiUrl { get; set; } = "https://brainlesswarrior.lunaplaynite.workers.dev";
         public string LunaApiUrl { get; set; } = "https://luna-api.lunaplaynite.workers.dev";
+        public string CloudApiUrl { get; set; } = "https://cloudgaming.lunaplaynite.workers.dev";
+
+        // Global filter for the cloud games library: genres or themes (IGDB's), comma-separated; "rpg" matches "Role-playing (RPG)".
+        public string ExcludeGenres { get; set; } = "";
+        public bool Excludes(IgdbGame d)
+        {
+            var terms = (ExcludeGenres ?? "").Split(',').Select(t => t.Trim()).Where(t => t.Length > 0).ToList();
+            return d != null && terms.Count > 0 && (d.genres ?? new List<string>()).Concat(d.themes ?? new List<string>())
+                .Any(g => terms.Any(t => g.IndexOf(t, StringComparison.OrdinalIgnoreCase) >= 0));
+        }
 
 
         public static string HomeCountry()
@@ -281,7 +291,7 @@ namespace CloudAvailability
             if (!string.IsNullOrWhiteSpace(Settings.CloudIndexPath) && !File.Exists(Settings.CloudIndexPath))
                 errors.Add("Cloud index file not found. Clear the path to use the online copy.");
             if (Settings.UpdateHours < 1 || Settings.UpdateHours > 168) errors.Add("Update interval must be 1–168 hours.");
-            foreach (var u in new[] { Settings.SubsApiUrl, Settings.LunaApiUrl })
+            foreach (var u in new[] { Settings.SubsApiUrl, Settings.LunaApiUrl, Settings.CloudApiUrl })
                 if (!(u ?? "").StartsWith("https://")) errors.Add("API URLs must start with https://");
             return errors.Count == 0;
         }

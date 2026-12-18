@@ -12,16 +12,18 @@ Two things in one add-on:
 | Xbox Cloud Gaming | library: cloud games of your Game Pass plan (Essential / Premium / Ultimate), leaving dates, coming games | our public API (`brainlesswarrior…/gamepass/<CC>.json`) |
 | PlayStation Plus Premium | library: games that stream (Premium is the only plan that does), leaving dates, announced games | our public API (`…/psplus/<CC>.json`) |
 | Amazon Luna | library: games of your plan, Luna Standard (with Prime) or Luna Premium | our Luna API (`luna-api…/games?region=<CC>`) |
-| Blacknut, Antstream, Sora, JioGames | library | [Cloud Dosage](https://clouddosage.com/games), through our daily copy (`…/clouddosage/index.json`) |
+| Blacknut, Antstream, Sora, JioGames | library | [Cloud Dosage](https://clouddosage.com/games), through our cloud gaming API (`cloudgaming…/index.json`) |
 | GeForce Now | your copy: the stores each game streams from | NVIDIA's games list (the API nvidia.com/geforce-now/games uses) |
 | Boosteroid | your copy: the stores each game streams from | Boosteroid's public games API (the one boosteroid.com/games uses) |
 | Nintendo Cloud, Xbox / PlayStation stream-your-own | your copy | Cloud Dosage |
+| Game details for the library | genres, themes, modes, description, cover, release date, developers, publishers | [IGDB](https://www.igdb.com), through our cloud gaming API (`cloudgaming…/igdb.json`) |
 
 What it does in Playnite:
 - **Tags**: library games get their services (`Play: Xbox Cloud Gaming`, `Play: Amazon Luna`, ...) plus `Play: Leaving soon` / `Play: Coming soon` for Xbox, PlayStation and Luna. Your own games get `Play: GeForce Now`, `Play: Boosteroid`, ...
 - **Links** `▶ Play on GeForce Now` … on the game page and in the right-click menu → *Where to play*.
 - **Alerts** (Playnite notifications, off by default): one of your games starts streaming with your copy somewhere.
 - **Cloud gaming statistics** (sidebar, ☁): how many of the games you own each cloud service streams *with your copy* (top 3 first), and per library; tick libraries to see their numbers alone. Xbox / PlayStation / Nintendo Cloud count only copies from that console's store; GeForce Now and Boosteroid use their own games lists for which stores each game supports.
+- **Genre filter** (settings → Advanced): leave out cloud games with genres or themes you don't want, e.g. `RPG, Horror`, for all services at once.
 - A game that leaves every service is removed from the library, unless you've played it: then it stays, tagged `Play: Not streaming any more`.
 - If you use our Game Pass, PS Plus or Luna catalogue plugin, turn that service off here, or the games show twice. Games those plugins add are skipped for tags by default.
 
@@ -44,4 +46,4 @@ Install by dragging `dist\*.pext` onto Playnite.
 
 ## Credits
 
-Cloud streaming data from [Cloud Dosage](https://clouddosage.com/games). GeForce Now and Boosteroid game lists from NVIDIA and Boosteroid.
+Cloud streaming data from [Cloud Dosage](https://clouddosage.com/games). Game details from [IGDB.com](https://www.igdb.com). GeForce Now and Boosteroid game lists from NVIDIA and Boosteroid.

@@ -243,11 +243,43 @@ namespace CloudAvailability
         }
 
         // The cloud games library: one game per title across subscription services (not stream-your-own), the user's order first.
-        // A coming offer counts only while no service streams the game yet.
+        // A coming offer counts only while no service streams the game yet. The genre filter leaves games out like a service turned off.
         public static Dictionary<string, List<Offer>> CloudLibrary(Catalog cat, CloudSettings s) =>
             cat.Offers.Where(o => o.Cloud && !o.Own && o.Title != null && s.IsOn(o.Service))
                 .GroupBy(o => "cloud:" + Titles.Norm(o.Title))
+                .Where(g => !s.Excludes(cat.DetailsFor(g.First().Title)))
                 .ToDictionary(g => g.Key, g => (g.Any(o => o.ArrivesOn == null) ? g.Where(o => o.ArrivesOn == null) : g).OrderBy(o => s.Rank(o.Service)).ToList());
+
+        // IGDB's summary as Playnite's HTML description, with the credit IGDB's terms ask for.
+        private static string Describe(IgdbGame d) => string.IsNullOrWhiteSpace(d?.summary) ? null :
+            string.Concat(d.summary.Replace("\r", "").Split(new[] { "\n\n" }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(p => "<p>" + System.Net.WebUtility.HtmlEncode(p.Trim()).Replace("\n", "<br>") + "</p>")) + "<p><i>Details from IGDB.com</i></p>";
+        private static string Cover(IgdbGame d) => d?.cover != null && d.cover.StartsWith("https://images.igdb.com/igdb/image/upload/") ? SafeUrl(d.cover) : null;
+        private static ReleaseDate? Released(IgdbGame d) =>
+            DateTime.TryParseExact(d?.released ?? "", "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var r)
+                ? new ReleaseDate(r.Year, r.Month, r.Day) : (ReleaseDate?)null;
+        private static HashSet<MetadataProperty> Props(IEnumerable<string> names) =>
+            names == null ? null : new HashSet<MetadataProperty>(names.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => new MetadataNameProperty(n.Trim())));
+
+        // Existing library games: fill only what's empty, so the user's edits and Playnite's metadata downloads stay.
+        private bool Fill(Game g, IgdbGame d)
+        {
+            if (d == null) return false;
+            var db = PlayniteApi.Database;
+            var changed = false;
+            void Ids(List<Guid> current, IEnumerable<string> names, Func<string, Guid> add, Action<List<Guid>> set)
+            {
+                var ids = (names ?? new List<string>()).Where(n => !string.IsNullOrWhiteSpace(n)).Select(add).Distinct().ToList();
+                if ((current == null || current.Count == 0) && ids.Count > 0) { set(ids); changed = true; }
+            }
+            if (string.IsNullOrEmpty(g.Description) && Describe(d) != null) { g.Description = Describe(d); changed = true; }
+            if (g.ReleaseDate == null && Released(d) != null) { g.ReleaseDate = Released(d); changed = true; }
+            Ids(g.GenreIds, d.genres, n => db.Genres.Add(n).Id, v => g.GenreIds = v);
+            Ids(g.DeveloperIds, d.developers, n => db.Companies.Add(n).Id, v => g.DeveloperIds = v);
+            Ids(g.PublisherIds, d.publishers, n => db.Companies.Add(n).Id, v => g.PublisherIds = v);
+            Ids(g.FeatureIds, d.modes, n => db.Features.Add(n).Id, v => g.FeatureIds = v);
+            return changed;
+        }
 
         // A coming game is added with "Coming soon". Games that leave every service go, unless played:
         // those stay with "Not streaming any more", so playtime isn't lost.
@@ -272,7 +304,8 @@ namespace CloudAvailability
                         .Concat((have ? Tags(offers) : prefix == null ? new List<string>() : new List<string> { prefix + Gone }).Select(n => db.Tags.Add(n).Id)).Distinct().ToList();
                     var links = (g.Links ?? new ObservableCollection<Link>()).Where(l => l.Name?.StartsWith(LinkMark) != true).Concat(have ? Links(offers) : new List<Link>()).ToList();
                     var playable = have && offers.Any(o => o.ArrivesOn == null);
-                    if (g.IsInstalled == playable && new HashSet<Guid>(tags).SetEquals(g.TagIds ?? new List<Guid>())
+                    var filled = have && Fill(g, cat.DetailsFor(offers[0].Title));
+                    if (!filled && g.IsInstalled == playable && new HashSet<Guid>(tags).SetEquals(g.TagIds ?? new List<Guid>())
                         && links.Select(l => l.Name + l.Url).SequenceEqual((g.Links ?? new ObservableCollection<Link>()).Select(l => l.Name + l.Url))) continue;
                     g.TagIds = tags;
                     g.Links = new ObservableCollection<Link>(links);
@@ -280,12 +313,18 @@ namespace CloudAvailability
                     db.Games.Update(g);
                 }
                 foreach (var kv in wanted)
+                {
+                    var d = cat.DetailsFor(kv.Value[0].Title);
                     db.ImportGame(new GameMetadata
                     {
                         GameId = kv.Key, Name = kv.Value[0].Title, Source = new MetadataNameProperty(LibraryName), IsInstalled = kv.Value[0].ArrivesOn == null,
                         Tags = new HashSet<MetadataProperty>(Tags(kv.Value).Select(t => new MetadataNameProperty(t))),
                         Links = Links(kv.Value),
+                        Description = Describe(d), ReleaseDate = Released(d),
+                        CoverImage = Cover(d) is string cover ? new MetadataFile(cover) : null,
+                        Genres = Props(d?.genres), Developers = Props(d?.developers), Publishers = Props(d?.publishers), Features = Props(d?.modes),
                     }, this);
+                }
                 // Tags nobody uses any more (old "Play: Game Pass" and the like) go too.
                 var used = new HashSet<Guid>(db.Games.SelectMany(x => x.TagIds ?? new List<Guid>()));
                 foreach (var id in managed.Where(id => !used.Contains(id)).ToList()) db.Tags.Remove(id);
