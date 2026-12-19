@@ -75,6 +75,14 @@ namespace CloudAvailability
     public class BoostMeta { public int last_page { get; set; } }
     public class BoostApp { public long id { get; set; } public string name { get; set; } public List<int> platform { get; set; } }
     public class GfnVariant { public string appStore { get; set; } }
+    public class SoraFile { public string generated_at { get; set; } public List<SoraGame> games { get; set; } }
+    public class SoraGame
+    {
+        public string title { get; set; }
+        public string url { get; set; }
+        public string store { get; set; }      // null = Sora's own catalogue (Standard and Pro); steam | epic | battlenet = Pro, with your copy there
+        public bool maintenance { get; set; }
+    }
     public class LunaFile { public string last_updated { get; set; } public List<LunaGame> games { get; set; } }
     public class LunaGame
     {
@@ -169,6 +177,7 @@ namespace CloudAvailability
             if (s.IsOn("xbox")) Try("Xbox Cloud Gaming", () => AddXbox(cat, s));
             if (s.IsOn("playstation")) Try("PlayStation Plus Premium", () => AddPlayStation(cat, s));
             if (s.UseLuna) Try("Luna", () => AddLuna(cat, s));
+            if (s.IsOn("sora")) Try("Sora Stream", () => AddSora(cat, s));
             // Details only fill in the library games: a failure here is logged, not an error that holds the library back.
             try
             {
@@ -240,12 +249,13 @@ namespace CloudAvailability
                 if (g.igdb != null) cat.SetIgdb(g.title, g.igdb);
                 foreach (var kv in g.on ?? new Dictionary<string, string>())
                 {
-                    if (s.HiddenServices.Contains(kv.Key) || kv.Key == "luna") continue;  // Luna comes from our own data (fresher), or is off
+                    // Luna and Sora come from their own data, never Cloud Dosage's: its Sora list mixes catalogue and own-copy games.
+                    if (s.HiddenServices.Contains(kv.Key) || kv.Key == "luna" || kv.Key == "sora") continue;
                     var confirmed = !string.IsNullOrEmpty(kv.Value);
                     if (!confirmed && !s.IncludeUnconfirmed) continue;
                     cat.Add(g.title, g.steam, new Offer
                     {
-                        Service = kv.Key, Label = names.TryGetValue(kv.Key, out var n) ? n : kv.Key,
+                        Service = kv.Key, Label = Service.All.FirstOrDefault(x => x.Code == kv.Key)?.Name ?? (names.TryGetValue(kv.Key, out var n) ? n : kv.Key),
                         Url = confirmed ? kv.Value : null, Cloud = true, Confirmed = confirmed,
                         // Xbox / PlayStation entries left after our catalogue data replaced theirs are "stream a game you own"
                         Own = Stores.Byo(kv.Key),
@@ -361,6 +371,22 @@ namespace CloudAvailability
             var f = Json<LunaFile>(http.Get($"{s.LunaApiUrl.TrimEnd('/')}/games?region={cc}", $"luna_{cc}.json", s.UpdateHours));
             foreach (var g in (f?.games ?? new List<LunaGame>()).Where(g => s.LunaWants(g.category)))
                 cat.Add(g.name, null, new Offer { Service = "luna", Label = g.category == "premium" ? "Luna Premium" : "Luna Standard", Url = g.url, Cloud = true });
+        }
+
+        // Sora Stream's own lists (our API copies their open API daily). Catalogue games are in both plans and go in the library;
+        // Pro's own-copy games only tag a copy you own on the store Sora gives for it, like GeForce Now. No Cloud Dosage data here.
+        private void AddSora(Catalog cat, CloudSettings s)
+        {
+            var f = Json<SoraFile>(http.Get(s.CloudApiUrl.TrimEnd('/') + "/sora.json", "sora.json", s.UpdateHours));
+            var games = (f?.games ?? new List<SoraGame>()).Where(g => !string.IsNullOrWhiteSpace(g.title) && (g.url ?? "").StartsWith("https://www.sorastream.com/")).ToList();
+            if (games.Count(g => g.store == null) < 100) throw new Exception("Sora Stream's list: only " + games.Count + " games");  // a broken file must not empty Sora
+            foreach (var g in games)
+            {
+                if (g.store == null)
+                    cat.Add(g.title, null, new Offer { Service = "sora", Label = "Sora Stream", Url = g.url, Cloud = true });
+                else if (s.SoraPro && Stores.Names.ContainsKey(g.store))
+                    cat.Add(g.title, null, new Offer { Service = "sora", Label = "Sora Stream Pro", Url = g.url, Cloud = true, Own = true, OnStores = new[] { g.store } });
+            }
         }
 
         // Only two-letter codes reach a URL or file name.

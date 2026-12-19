@@ -181,6 +181,9 @@ static class Check
         // Before /clouddosage/index.json is deployed: use this PC's sync.py output if there is one (unset = the live copy)
         var localIndex = Environment.GetEnvironmentVariable("CLOUD_INDEX");
         if (!string.IsNullOrEmpty(localIndex)) s.CloudIndexPath = localIndex;
+        // Before /sora.json is deployed: SORA_JSON = API_cloudgaming's data/exports/sora.json, put in the download cache as fresh.
+        var localSora = Environment.GetEnvironmentVariable("SORA_JSON");
+        if (!string.IsNullOrEmpty(localSora)) { Directory.CreateDirectory(dir); File.Copy(localSora, Path.Combine(dir, "sora.json"), true); File.SetLastWriteTimeUtc(Path.Combine(dir, "sora.json"), DateTime.UtcNow); }
         var src = new Sources(dir);
         var cat = src.Build(s);
         Console.WriteLine($"\nlive catalogue: {cat.Count} titles; errors: {string.Join("; ", src.Errors)}");
@@ -237,6 +240,23 @@ static class Check
         Ok(!cat2.Find("Cyberpunk 2077", "1091500").Any(o => o.Service == "gfn"), "hidden GeForce Now left out");
         Ok(!cat2.Find("Avowed", null).Any(o => o.Service == "xbox"), "hidden Xbox Cloud left out");
         Ok(!cat2.Find("Fortnite", null).Any(o => o.Service.StartsWith("luna")), "Luna off = no Luna from Cloud Dosage either");
+
+        // Sora: its own lists only. Standard = catalogue in the library; Pro adds own-copy games tagged on the right store.
+        var sora = cat.Offers.Where(o => o.Service == "sora").ToList();
+        var pro = new CloudSettings { GamePassCountry = "GB", PsPlusCountry = "GB", LunaRegion = "GB", UpdateHours = 6, SoraPlan = "pro" };
+        var catPro = new Sources(dir).Build(pro);
+        var soraOwn = catPro.Offers.Where(o => o.Service == "sora" && o.Own).ToList();
+        Console.WriteLine($"  Sora: Standard {sora.Count} catalogue games; Pro adds {soraOwn.Count} own-copy ({string.Join(", ", soraOwn.GroupBy(o => o.OnStores[0]).Select(g => g.Key + " " + g.Count()))})");
+        Ok(sora.Count > 400 && sora.All(o => !o.Own && o.Url.StartsWith("https://www.sorastream.com/")), "Sora Standard: its catalogue from its own API, no own-copy games");
+        Ok(!cat.Find("Hollow Knight", null).Any(o => o.Service == "sora") && !cat.Find("God of War", null).Any(o => o.Service == "sora"),
+           "Sora Standard: Hollow Knight and God of War (Pro own-copy) not offered, though Cloud Dosage lists them for Sora");
+        bool OnSora(string t, string store) => Row.Make("x", t, store, null, catPro.Find(t, null).Where(o => o.Own).ToList(), new HashSet<string> { store }).Offers.Any(o => o.Service == "sora");
+        Ok(soraOwn.Count >= 20 && OnSora("Hollow Knight", "steam") && !OnSora("Hollow Knight", "gog") && !OnSora("Hollow Knight", "epic"), "Sora Pro: Hollow Knight streams from a Steam copy only");
+        Ok(CloudAvailabilityPlugin.TagNames(soraOwn.Take(1).ToList(), DateTime.Today).Single() == "Sora Stream Pro", "Sora Pro own-copy tag: Sora Stream Pro");
+        var proLib = CloudAvailabilityPlugin.CloudLibrary(catPro, pro);
+        Ok(proLib.Count(kv => kv.Value.Any(o => o.Service == "sora")) == CloudAvailabilityPlugin.CloudLibrary(cat, s).Count(kv => kv.Value.Any(o => o.Service == "sora")),
+           "Sora Pro: same library games as Standard (own-copy games are tags, not library entries)");
+        Ok(cat.Offers.Where(o => o.Service == "blacknut").All(o => o.Label == "Blacknut (Standard)"), "Blacknut shown as Blacknut (Standard)");
 
         var src3 = new Sources(dir);
         var gb = src3.Availability(s, "GB"); var india = src3.Availability(s, "IN"); var pk = src3.Availability(s, "PK");

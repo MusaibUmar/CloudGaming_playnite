@@ -52,6 +52,7 @@ namespace CloudAvailability
             Check("Settings.AddLinks", "Add play links to your games (in your service order)");
             LibrariesSection();
             Check("Settings.SkipCatalogueGames", "Skip games added by the PS Plus, Game Pass and Luna catalogue plugins");
+            Check("Settings.ShowStatsPage", "Show the \"Cloud gaming statistics\" page in the sidebar (restart Playnite to apply)");
 
             Header("Notifications");
             Check("Quiet", "Quiet: never show notifications");
@@ -168,16 +169,16 @@ namespace CloudAvailability
             alerts.SetBinding(IsEnabledProperty, new Binding("CanAlert"));
             alerts.SetResourceReference(ForegroundProperty, "TextBrush");
             // Alerts are about your own games streaming with your copy; Xbox and PlayStation also stream copies you own.
-            if (setup || !(c.Service.Own || c.Service.Code == "xbox" || c.Service.Code == "playstation")) alerts.Visibility = Visibility.Collapsed;
+            if (setup || !(c.Service.Own || c.Service.Code == "xbox" || c.Service.Code == "playstation" || c.Service.Code == "sora")) alerts.Visibility = Visibility.Collapsed;
 
             // The plan picks which of the service's games go in the cloud games library.
             var mid = new DockPanel();
-            var plans = c.Service.Code == "xbox" ? "XboxPlans" : c.Service.Code == "luna" ? "LunaPlans" : null;
+            var plans = c.Service.Code == "xbox" ? "XboxPlans" : c.Service.Code == "luna" ? "LunaPlans" : c.Service.Code == "sora" ? "SoraPlans" : null;
             if (plans != null && Vm != null)
             {
                 var plan = new ComboBox { Width = 180, Margin = new Thickness(8, 0, 0, 0), DisplayMemberPath = "Value", SelectedValuePath = "Key", VerticalAlignment = VerticalAlignment.Center, ToolTip = "Your plan" };
                 plan.SetBinding(ItemsControl.ItemsSourceProperty, new Binding(plans) { Source = Vm });
-                plan.SetBinding(Selector.SelectedValueProperty, new Binding(plans == "XboxPlans" ? "Settings.GamePassPlan" : "Settings.LunaPlan") { Source = Vm, Mode = BindingMode.TwoWay });
+                plan.SetBinding(Selector.SelectedValueProperty, new Binding(plans == "XboxPlans" ? "Settings.GamePassPlan" : plans == "LunaPlans" ? "Settings.LunaPlan" : "Settings.SoraPlan") { Source = Vm, Mode = BindingMode.TwoWay });
                 plan.SetBinding(IsEnabledProperty, new Binding("On"));
                 DockPanel.SetDock(plan, Dock.Right);
                 mid.Children.Add(plan);

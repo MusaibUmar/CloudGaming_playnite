@@ -134,17 +134,18 @@ namespace CloudAvailability
         // The stores a copy of THIS game must come from to stream on this offer's service; empty = no proof any copy streams.
         // Only what a source proves counts, so a game can be missed but never wrongly counted:
         //  GeForce Now: NVIDIA's live games list, per game and store (Steam, Epic, Xbox PC, Ubisoft, Battle.net, EA, GOG).
+        //  Sora Stream Pro: its own API's "external games", one store each (Steam, Epic, Battle.net); catalogue games need no copy.
         //  Boosteroid: its public games API, per game and store (Steam, Epic, Xbox PC, Battle.net, Rockstar, EA, Ubisoft; no GOG).
         //  Xbox / PlayStation / Nintendo cloud: a copy from that console's own store only (Xbox app PC copies are Microsoft Store too).
         // Holds for catalogue offers as well (Game Pass's Xbox Cloud games still need an Xbox copy to count as "with your copy").
         public static string[] CopyStores(Offer o) =>
-            o.Service == "gfn" || o.Service == "boosteroid" ? o.OnStores ?? new string[0]
+            o.Service == "gfn" || o.Service == "boosteroid" || o.Service == "sora" && o.Own ? o.OnStores ?? new string[0]
             : o.Service == "xbox" ? new[] { "xbox", "xboxconsole" } : o.Service == "playstation" ? new[] { "playstation" }
             : o.Service == "nintendo" ? new[] { "nintendo" } : new string[0];
 
         // What you'd need to buy to stream it, for the report.
         public static string Needs(string service) =>
-            service == "gfn" ? "copy on a store GeForce Now lists for it" : service == "boosteroid" ? "copy on a store Boosteroid lists for it" : service == "xbox" ? "Xbox copy + Game Pass Ultimate"
+            service == "gfn" ? "copy on a store GeForce Now lists for it" : service == "boosteroid" ? "copy on a store Boosteroid lists for it" : service == "sora" ? "copy on the store Sora lists + Sora Pro" : service == "xbox" ? "Xbox copy + Game Pass Ultimate"
             : service == "playstation" ? "PS5 copy + PS Plus Premium" : service == "nintendo" ? "its cloud version" : "a copy";
 
         // Playnite's Xbox library imports console games only when "Import console games" is on, with GameId "CONSOLE_...";

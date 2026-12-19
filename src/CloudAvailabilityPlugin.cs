@@ -128,6 +128,7 @@ namespace CloudAvailability
 
         public override IEnumerable<SidebarItem> GetSidebarItems()
         {
+            if (!S.ShowStatsPage) yield break;  // Playnite asks once at startup, so this applies after a restart
             yield return new SidebarItem
             {
                 Title = "Cloud gaming statistics",
@@ -293,6 +294,8 @@ namespace CloudAvailability
             var wanted = CloudLibrary(cat, S);
             List<Link> Links(List<Offer> offers) => offers.Where(o => SafeUrl(o.Url) != null).GroupBy(o => o.Service).Select(g => g.First())
                 .Select(o => new Link(LinkMark + (o.ArrivesOn != null ? Service.All.First(x => x.Code == o.Service).Name + " (coming soon)" : "Play on " + TagNames(new List<Offer> { o }, DateTime.Today).First()), SafeUrl(o.Url))).ToList();
+            // Each service is a platform ("Blacknut", "Amazon Luna", ...), so the library can be filtered and grouped by it.
+            List<string> Platforms(List<Offer> offers) => offers.Select(o => Service.All.FirstOrDefault(x => x.Code == o.Service)?.Name).Where(n => n != null).Distinct().ToList();
             List<string> Tags(List<Offer> offers) => prefix == null ? new List<string>() : TagNames(offers, DateTime.Today).Distinct().Select(t => prefix + t).ToList();
 
             using (db.BufferedUpdate())
@@ -308,9 +311,11 @@ namespace CloudAvailability
                     var links = (g.Links ?? new ObservableCollection<Link>()).Where(l => l.Name?.StartsWith(LinkMark) != true).Concat(have ? Links(offers) : new List<Link>()).ToList();
                     var playable = have && offers.Any(o => o.ArrivesOn == null);
                     var filled = have && Fill(g, cat.DetailsFor(offers[0].Title));
-                    if (!filled && g.IsInstalled == playable && new HashSet<Guid>(tags).SetEquals(g.TagIds ?? new List<Guid>())
+                    var platforms = have ? Platforms(offers).Select(n => db.Platforms.Add(n).Id).ToList() : g.PlatformIds ?? new List<Guid>();
+                    if (!filled && g.IsInstalled == playable && new HashSet<Guid>(platforms).SetEquals(g.PlatformIds ?? new List<Guid>()) && new HashSet<Guid>(tags).SetEquals(g.TagIds ?? new List<Guid>())
                         && links.Select(l => l.Name + l.Url).SequenceEqual((g.Links ?? new ObservableCollection<Link>()).Select(l => l.Name + l.Url))) continue;
                     g.TagIds = tags;
+                    g.PlatformIds = platforms;
                     g.Links = new ObservableCollection<Link>(links);
                     g.IsInstalled = playable;  // "installed" = Play works; a coming game can't be played yet
                     db.Games.Update(g);
@@ -323,6 +328,7 @@ namespace CloudAvailability
                         GameId = kv.Key, Name = kv.Value[0].Title, Source = new MetadataNameProperty(LibraryName), IsInstalled = kv.Value[0].ArrivesOn == null,
                         Tags = new HashSet<MetadataProperty>(Tags(kv.Value).Select(t => new MetadataNameProperty(t))),
                         Links = Links(kv.Value),
+                        Platforms = Props(Platforms(kv.Value)),
                         Description = Describe(d), ReleaseDate = Released(d),
                         CoverImage = Cover(d) is string cover ? new MetadataFile(cover) : null,
                         Genres = Props(d?.genres), Developers = Props(d?.developers), Publishers = Props(d?.publishers), Features = Props(d?.modes),

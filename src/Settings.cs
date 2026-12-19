@@ -28,6 +28,8 @@ namespace CloudAvailability
         // Cloud plans. PlayStation needs no choice: only Premium streams. Old saves may hold "any" or "pc_game_pass" here.
         public string GamePassPlan { get; set; } = "ultimate";  // essential | premium | ultimate: all three include Xbox Cloud Gaming
         public string LunaPlan { get; set; } = "premium";       // standard (with Prime) | premium (also has the Standard games); older saves: both | prime
+        public string SoraPlan { get; set; } = "standard";      // standard (its catalogue) | pro (the catalogue + some games you own on Steam, Epic, Battle.net)
+        public bool SoraPro => SoraPlan == "pro";
         public string XboxPlan() => GamePassPlan == "essential" || GamePassPlan == "premium" ? GamePassPlan : "ultimate";
         public bool LunaWants(string category) => category == "standard" || category == "premium" && LunaPlan != "standard" && LunaPlan != "prime";
 
@@ -45,6 +47,8 @@ namespace CloudAvailability
         // --- Alerts: quiet means no notifications at all, not even errors ---
         public bool Quiet { get; set; } = true;
         public bool NotifyArrivals { get; set; } = true;
+
+        public bool ShowStatsPage { get; set; } = true;         // the "Cloud gaming statistics" sidebar page
 
         public bool SetupDone { get; set; } = false;            // first-start setup shown
         public bool CheckForUpdates { get; set; } = true;       // a GitHub release check once a day (quiet mode still shows nothing)
@@ -97,10 +101,10 @@ namespace CloudAvailability
             new Service { Code = "xbox", Name = "Xbox Cloud Gaming", Cloud = true, Blurb = "cloud games of your plan; also your Xbox copies" },
             new Service { Code = "playstation", Name = "PlayStation Plus Premium", Cloud = true, Blurb = "the only PS Plus plan that streams; also PS5 games you own" },
             new Service { Code = "luna", Name = "Amazon Luna", Cloud = true, Blurb = "the games of your plan" },
-            new Service { Code = "blacknut", Name = "Blacknut", Cloud = true, Blurb = "its own catalogue, one subscription" },
+            new Service { Code = "blacknut", Name = "Blacknut (Standard)", Cloud = true, Blurb = "its Standard plan; Pass add-ons (Ubisoft+, SNK, Focus) not covered" },
             new Service { Code = "antstream", Name = "Antstream Arcade", Cloud = true, Blurb = "retro catalogue, one subscription" },
             new Service { Code = "jio", Name = "JioGames Cloud", Cloud = true, Blurb = "its own catalogue, India" },
-            new Service { Code = "sora", Name = "Sora Stream", Cloud = true, Blurb = "its own catalogue, one subscription" },
+            new Service { Code = "sora", Name = "Sora Stream", Cloud = true, Blurb = "Europe; Pro also streams some of your Steam, Epic, Battle.net games" },
             new Service { Code = "gfn", Name = "GeForce Now", Cloud = true, Own = true, Blurb = "games you own on Steam, Epic, Ubisoft, EA, GOG, Xbox PC, Battle.net" },
             new Service { Code = "boosteroid", Name = "Boosteroid", Cloud = true, Own = true, Blurb = "games you own on Steam, Epic, Xbox PC, Battle.net, Rockstar" },
             new Service { Code = "nintendo", Name = "Nintendo Cloud", Cloud = true, Own = true, Blurb = "buy a game's cloud version on the eShop" },
@@ -256,6 +260,7 @@ namespace CloudAvailability
             foreach (var c in Choices) c.SetMissing(avail != null && avail.Missing.TryGetValue(c.Service.Code, out var why) ? why : null);
             Settings.GamePassPlan = Settings.XboxPlan();  // old saves: "any" / "pc_game_pass"
             Settings.LunaPlan = Settings.LunaPlan == "standard" || Settings.LunaPlan == "prime" ? "standard" : "premium";
+            Settings.SoraPlan = Settings.SoraPro ? "pro" : "standard";
             if (XboxPlans.Count > 0 && !XboxPlans.Any(kv => kv.Key == Settings.GamePassPlan)) Settings.GamePassPlan = XboxPlans.Last().Key;
             OnPropertyChanged(nameof(XboxPlans));
             OnPropertyChanged(nameof(Settings));  // plan combo selections
@@ -270,6 +275,8 @@ namespace CloudAvailability
             .Where(kv => avail?.GamePassPlans == null || avail.GamePassPlans.Count == 0 || avail.GamePassPlans.Contains(kv.Key)).ToList();
         public static List<KeyValuePair<string, string>> LunaPlans => new List<KeyValuePair<string, string>>
             { P("standard", "Luna Standard"), P("premium", "Luna Premium") };
+        public static List<KeyValuePair<string, string>> SoraPlans => new List<KeyValuePair<string, string>>
+            { P("standard", "Sora Standard"), P("pro", "Sora Pro") };
 
         // ---------- ISettings ----------
 
