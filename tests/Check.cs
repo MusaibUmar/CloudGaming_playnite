@@ -263,6 +263,8 @@ static class Check
         Console.WriteLine($"  GB missing: {string.Join(", ", gb.Missing.Keys)} | IN missing: {string.Join(", ", india.Missing.Keys)} | PK missing: {string.Join(", ", pk.Missing.Keys)}");
         Ok(gb.Unknown.Count == 0 && !gb.Missing.ContainsKey("gamepass") && !gb.Missing.ContainsKey("xbox") && !gb.Missing.ContainsKey("luna") && gb.Missing.ContainsKey("jio"), "GB: Game Pass, Xbox Cloud, Luna yes; Jio no");
         Ok(!india.Missing.ContainsKey("jio") && india.Missing.ContainsKey("luna"), "IN: Jio yes, Luna no");
+        Ok(!gb.Missing.ContainsKey("sora") && india.Missing.ContainsKey("sora") && src3.Availability(s, "IE").Missing.ContainsKey("sora")
+           && !src3.Availability(s, "DE").Missing.ContainsKey("sora"), "Sora: GB and DE yes; Ireland and India no (Sora's own country list)");
         Ok(pk.Missing.ContainsKey("gamepass") && pk.Missing.ContainsKey("psplus") && !pk.Missing.ContainsKey("gfn"), "PK: no Game Pass or PS Plus; GeForce Now not blocked (no data)");
         Ok(gb.Countries.Distinct().Count() >= 80 && gb.Countries.Contains("SE") && !gb.Countries.Contains("CLAIMS") && !gb.Countries.Contains("PK"), "country list from our data: " + gb.Countries.Distinct().Count());
         Ok(gb.GamePassPlans.Contains("ultimate") && gb.PsPlusPlans.Contains("premium"), "GB plans known");

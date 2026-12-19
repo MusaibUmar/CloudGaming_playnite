@@ -189,12 +189,17 @@ namespace CloudAvailability
             return cat;
         }
 
-        // Only what our data proves: other cloud services publish no country lists, so they stay selectable.
+        // Sora Stream's own list, support.sorastream.com "In which countries is Sora Stream available?" (checked 19 Dec 2026).
+        private static readonly HashSet<string> SoraCountries = new HashSet<string>(
+            "AL,AT,BE,BG,HR,CZ,DK,EE,FI,FR,DE,GI,GR,IS,IT,LV,LI,LT,LU,MD,NL,NO,PL,PT,RO,SM,RS,SK,SI,ES,SE,CH,GB".Split(','));
+
+        // Only what our data proves: services that publish no country list stay selectable.
         public Availability Availability(CloudSettings s, string cc)
         {
             var a = new Availability();
             var where = CloudSettingsViewModel.CountryName(cc);
             if (cc != "IN") a.Missing["jio"] = "India only";
+            if (!SoraCountries.Contains(cc)) a.Missing["sora"] = "Not in " + where;
             try
             {
                 var idx = Json<Dictionary<string, ApiIndex>>(http.Get(s.SubsApiUrl.TrimEnd('/') + "/index.json", "index.json", 24));
