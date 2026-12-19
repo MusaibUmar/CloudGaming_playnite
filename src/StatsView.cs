@@ -109,7 +109,7 @@ namespace CloudAvailability
             root.Children.Add(cols);
 
             if (r.Errors.Count > 0)
-                root.Children.Add(new TextBlock { Text = "Some sources failed: " + string.Join("; ", r.Errors), Foreground = Brushes.OrangeRed, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) });
+                root.Children.Add(new TextBlock { Text = "Couldn't update: " + string.Join("; ", r.Errors) + ". " + Report.Unchanged, Foreground = Brushes.OrangeRed, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) });
         }
 
         private static Border Band(string text) => new Border

@@ -35,6 +35,16 @@ static class Check
         Ok(Titles.Norm("Dark Souls Remastered") != Titles.Norm("Dark Souls"), "remaster is a different game");
         Ok(Titles.Norm("Ori and the Will") == Titles.Norm("Ori & the Will"), "& = and");
 
+        // Errors in plain words; our own checks keep their message.
+        string F(Exception e) => Sources.Friendly(e);
+        var h = typeof(System.Net.Http.HttpRequestException);
+        Ok(F((Exception)Activator.CreateInstance(h, "Response status code does not indicate success: 503 (Service Unavailable).")) == "its server had a problem (503)"
+           && F((Exception)Activator.CreateInstance(h, "Response status code does not indicate success: 404 (Not Found).")) == "the address wasn't found (404)"
+           && F((Exception)Activator.CreateInstance(h, "An error occurred while sending the request.")).StartsWith("couldn't connect")
+           && F(new AggregateException(new System.Threading.Tasks.TaskCanceledException())) == "it didn't answer in time"
+           && F(new DataProblem("NVIDIA's games list: only 12 games")) == "NVIDIA's games list: only 12 games"
+           && F(new Newtonsoft.Json.JsonReaderException("Unexpected character")) == "it sent data we couldn't read", "errors in plain words");
+
         var cat = new Catalog();
         cat.Add("Hades", "1145360", new Offer { Service = "gfn", Label = "GeForce Now", Url = "https://g", Cloud = true });
         cat.Add("Hades - Deluxe Edition", null, new Offer { Service = "luna", Label = "Luna Standard", Url = "https://x", Cloud = true });

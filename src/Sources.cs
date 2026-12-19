@@ -116,6 +116,9 @@ namespace CloudAvailability
     public class ApiMarket { public List<string> plans { get; set; } }
     public class LunaHealth { public Dictionary<string, object> regions { get; set; } }
 
+    // A check of ours failed (too few games, a broken answer): its message is already plain words.
+    public class DataProblem : Exception { public DataProblem(string message) : base(message) { } }
+
     public class Http
     {
         private static readonly ILogger logger = LogManager.GetLogger();
@@ -155,7 +158,7 @@ namespace CloudAvailability
                     resp.EnsureSuccessStatusCode();
                     var body = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
                     var start = body.TrimStart();
-                    if (!(start.StartsWith("{") || start.StartsWith("["))) throw new Exception("not JSON (a login page or an error page?)");
+                    if (!(start.StartsWith("{") || start.StartsWith("["))) throw new DataProblem("it sent a web page instead of data (a login or error page?)");
                     Save(file, body);
                     if (resp.Headers.ETag != null) File.WriteAllText(etagFile, resp.Headers.ETag.ToString());
                     return body;
@@ -290,17 +293,37 @@ namespace CloudAvailability
         private void Try(string what, Action a)
         {
             try { a(); }
-            catch (Exception e) { logger.Error(e, what + " failed"); Errors.Add(what + ": " + e.Message); }
+            catch (Exception e) { logger.Error(e, what + " failed"); Errors.Add(what + ": " + Friendly(e)); }
+        }
+
+        // Why something failed, in words a user can act on; the full error stays in Playnite's log.
+        public static string Friendly(Exception e)
+        {
+            while ((e is AggregateException || e is System.Reflection.TargetInvocationException) && e.InnerException != null) e = e.InnerException;
+            if (e is DataProblem) return e.Message;
+            if (e is System.Threading.Tasks.TaskCanceledException || e is TimeoutException) return "it didn't answer in time";
+            if (e is HttpRequestException)
+            {
+                var m = Regex.Match(e.Message, @"\b([45]\d\d)\b");
+                if (!m.Success) return "couldn't connect (offline, or blocked by a firewall?)";
+                var code = int.Parse(m.Groups[1].Value);
+                return code == 429 ? "too many requests for now (429)" : code >= 500 ? $"its server had a problem ({code})"
+                    : code == 404 ? "the address wasn't found (404)" : $"it refused the request ({code})";
+            }
+            if (e is WebException || e is System.Net.Sockets.SocketException) return "couldn't connect (offline, or blocked by a firewall?)";
+            if (e.GetType().Name.Contains("Json")) return "it sent data we couldn't read";
+            if (e is IOException || e is UnauthorizedAccessException) return "couldn't read or save its file in the add-on's data folder";
+            return e.Message;  // unexpected: the real message helps when you report it
         }
 
         // Our Worker's daily copy of Cloud Dosage (the key stays on GitHub, never in the plugin); a local file overrides it.
         private void AddCloud(Catalog cat, CloudSettings s)
         {
             var local = !string.IsNullOrWhiteSpace(s.CloudIndexPath);
-            if (local && !File.Exists(s.CloudIndexPath)) throw new Exception("cloud index not found at " + s.CloudIndexPath);
+            if (local && !File.Exists(s.CloudIndexPath)) throw new DataProblem("cloud index not found at " + s.CloudIndexPath);
             var idx = Json<CloudIndex>(local ? File.ReadAllText(s.CloudIndexPath)
                 : http.Get(s.CloudApiUrl.TrimEnd('/') + "/index.json", "cloud_index.json", s.UpdateHours));
-            if ((idx?.games?.Count ?? 0) < 1000) throw new Exception("cloud index: only " + (idx?.games?.Count ?? 0) + " games");  // ~11,800 in Dec 2026
+            if ((idx?.games?.Count ?? 0) < 1000) throw new DataProblem("cloud index: only " + (idx?.games?.Count ?? 0) + " games");  // ~11,800 in Dec 2026
             CloudSource = "index made " + (idx.generated_at?.Length >= 10 ? idx.generated_at.Substring(0, 10) : "?");
             var names = idx.services ?? new Dictionary<string, string>();
             foreach (var g in idx.games ?? new List<CloudGame>())
@@ -338,10 +361,10 @@ namespace CloudAvailability
             var after = "";
             for (var page = 0; ; page++)
             {
-                if (page == 40) throw new Exception("NVIDIA's games list: too many pages");  // 9 of 750 in Dec 2026
+                if (page == 40) throw new DataProblem("NVIDIA's games list: too many pages");  // 9 of 750 in Dec 2026
                 var q = "{ apps(country:\"US\" language:\"en_US\" after:\"" + after + "\") { pageInfo { endCursor hasNextPage } items { id title variants { appStore } } } }";
                 var apps = Json<GfnReply>(http.Get(GfnApi, "gfn_v2_" + page + ".json", s.UpdateHours, q))?.data?.apps
-                           ?? throw new Exception("NVIDIA's games list answered without games");
+                           ?? throw new DataProblem("NVIDIA's games list answered without games");
                 foreach (var g in apps.items ?? new List<GfnApp>())
                 {
                     var stores = (g.variants ?? new List<GfnVariant>()).Select(v => GfnStores.TryGetValue(v.appStore ?? "", out var k) ? k : null)
@@ -355,9 +378,9 @@ namespace CloudAvailability
                 }
                 if (apps.pageInfo?.hasNextPage != true) break;
                 after = apps.pageInfo.endCursor ?? "";
-                if (!Regex.IsMatch(after, "^[A-Za-z0-9+/=]{1,64}$")) throw new Exception("NVIDIA's games list: unexpected page cursor");  // it goes into the query
+                if (!Regex.IsMatch(after, "^[A-Za-z0-9+/=]{1,64}$")) throw new DataProblem("NVIDIA's games list: unexpected page cursor");  // it goes into the query
             }
-            if (found.Count < 1000) throw new Exception("NVIDIA's games list: only " + found.Count + " games");  // a broken answer must not wipe GeForce Now
+            if (found.Count < 1000) throw new DataProblem("NVIDIA's games list: only " + found.Count + " games");  // a broken answer must not wipe GeForce Now
             cat.ReplaceService("gfn", found);
         }
 
@@ -373,7 +396,7 @@ namespace CloudAvailability
             for (int page = 1, last = 1; page <= last; page++)
             {
                 var r = Json<BoostReply>(http.Get(BoostApi + page, "boosteroid_" + page + ".json", s.UpdateHours))
-                        ?? throw new Exception("Boosteroid's games list answered without games");
+                        ?? throw new DataProblem("Boosteroid's games list answered without games");
                 last = Math.Min(r.meta?.last_page ?? 1, 100);  // 23 pages of 100 in Dec 2026
                 foreach (var g in r.data ?? new List<BoostApp>())
                 {
@@ -386,7 +409,7 @@ namespace CloudAvailability
                     }));
                 }
             }
-            if (found.Count < 500) throw new Exception("Boosteroid's games list: only " + found.Count + " games");
+            if (found.Count < 500) throw new DataProblem("Boosteroid's games list: only " + found.Count + " games");
             cat.ReplaceService("boosteroid", found);
         }
 
@@ -398,7 +421,7 @@ namespace CloudAvailability
             var cc = Code(s.GamePassCountry);
             var plan = s.XboxPlan();
             var f = Json<SubsFile>(http.Get($"{s.SubsApiUrl.TrimEnd('/')}/gamepass/{cc}.json", $"gamepass_{cc}.json", s.UpdateHours));
-            if ((f?.games?.Count ?? 0) == 0) throw new Exception("Game Pass list for " + cc + " is empty");
+            if ((f?.games?.Count ?? 0) == 0) throw new DataProblem("Game Pass list for " + cc + " is empty");
             Offer New(string url) => new Offer { Service = "xbox", Label = "Xbox Cloud Gaming", Url = url, Cloud = true };
             foreach (var g in f?.games ?? new List<SubsGame>())
             {
@@ -418,7 +441,7 @@ namespace CloudAvailability
         {
             var cc = Code(s.PsPlusCountry);
             var f = Json<SubsFile>(http.Get($"{s.SubsApiUrl.TrimEnd('/')}/psplus/{cc}.json", $"psplus_{cc}.json", s.UpdateHours));
-            if ((f?.games?.Count ?? 0) == 0) throw new Exception("PS Plus list for " + cc + " is empty");  // a whole empty list is broken; zero streaming games can be real
+            if ((f?.games?.Count ?? 0) == 0) throw new DataProblem("PS Plus list for " + cc + " is empty");  // a whole empty list is broken; zero streaming games can be real
             Offer New(string url) => new Offer { Service = "playstation", Label = "PlayStation Plus Premium", Url = url, Cloud = true };
             foreach (var g in (f?.games ?? new List<SubsGame>()).Where(g => g.streaming))
             { var o = New(g.url); o.LastDay = g.leaving ? g.last_day : null; cat.Add(g.title, null, o); }
@@ -431,7 +454,7 @@ namespace CloudAvailability
         {
             var cc = Code(s.LunaRegion);
             var f = Json<LunaFile>(http.Get($"{s.LunaApiUrl.TrimEnd('/')}/games?region={cc}", $"luna_{cc}.json", s.UpdateHours));
-            if ((f?.games?.Count ?? 0) == 0) throw new Exception("Luna list for " + cc + " is empty");
+            if ((f?.games?.Count ?? 0) == 0) throw new DataProblem("Luna list for " + cc + " is empty");
             foreach (var g in (f?.games ?? new List<LunaGame>()).Where(g => s.LunaWants(g.category)))
                 cat.Add(g.name, null, new Offer { Service = "luna", Label = g.category == "premium" ? "Luna Premium" : "Luna Standard", Url = g.url, Cloud = true });
         }
@@ -442,7 +465,7 @@ namespace CloudAvailability
         {
             var f = Json<SoraFile>(http.Get(s.CloudApiUrl.TrimEnd('/') + "/sora.json", "sora.json", s.UpdateHours));
             var games = (f?.games ?? new List<SoraGame>()).Where(g => !string.IsNullOrWhiteSpace(g.title) && (g.url ?? "").StartsWith("https://www.sorastream.com/")).ToList();
-            if (games.Count(g => g.store == null) < 100) throw new Exception("Sora Stream's list: only " + games.Count + " games");  // a broken file must not empty Sora
+            if (games.Count(g => g.store == null) < 100) throw new DataProblem("Sora Stream's list: only " + games.Count + " games");  // a broken file must not empty Sora
             foreach (var g in games)
             {
                 if (g.store == null)

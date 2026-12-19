@@ -126,7 +126,7 @@ namespace CloudAvailability
 
         public override IEnumerable<MainMenuItem> GetMainMenuItems(GetMainMenuItemsArgs args)
         {
-            const string section = "@Where to play";
+            const string section = "@ALL Cloud Gaming";
             yield return new MainMenuItem { MenuSection = section, Description = "Update now", Action = _ => UpdateWithProgress() };
             yield return new MainMenuItem { MenuSection = section, Description = "Remove this plugin's tags and links", Action = _ => RemoveAll() };
             yield return new MainMenuItem { MenuSection = section, Description = "Setup: pick your services", Action = _ => ShowSetup() };
@@ -163,10 +163,10 @@ namespace CloudAvailability
         private void UpdateWithProgress(bool showSummary = true)
         {
             PlayniteApi.Dialogs.ActivateGlobalProgress(p => SafeUpdate(true, p),
-                new GlobalProgressOptions("Where to play: checking cloud services and subscriptions…", false) { IsIndeterminate = true });
+                new GlobalProgressOptions("ALL Cloud Gaming: checking cloud services and subscriptions…", false) { IsIndeterminate = true });
             var r = LastReport;
             if (r != null && showSummary)
-                PlayniteApi.Dialogs.ShowMessage(r.Summary() + (r.Errors.Count > 0 ? "\n\nProblems:\n" + string.Join("\n", r.Errors) : ""), "Where to play");
+                PlayniteApi.Dialogs.ShowMessage(r.Summary() + (r.Errors.Count > 0 ? "\n\nCouldn't update:\n• " + string.Join("\n• ", r.Errors) + "\n\n" + Report.Unchanged : ""), "ALL Cloud Gaming");
         }
 
         private void SafeUpdate(bool force, GlobalProgressActionArgs progress)
@@ -183,8 +183,8 @@ namespace CloudAvailability
             catch (Exception e)
             {
                 logger.Error(e, "Where to play update failed");
-                LastError = e.Message;
-                if (!S.Quiet) PlayniteApi.Notifications.Add(new NotificationMessage("CloudAvailability_error", "Where to play: update failed: " + e.Message, NotificationType.Error));
+                LastError = Sources.Friendly(e);
+                if (!S.Quiet) PlayniteApi.Notifications.Add(new NotificationMessage("CloudAvailability_error", "ALL Cloud Gaming: the update failed: " + LastError + ". Nothing in your library was changed.", NotificationType.Error));
             }
             finally
             {
@@ -229,9 +229,13 @@ namespace CloudAvailability
                 r.Buy = r.Buy.OrderBy(o => S.Rank(o.Service)).ToList();
             }
             Seed(state);
-            Apply(report.Rows.Where(r => r.Game != null).ToList(), state);  // always: with links or tags off it removes ours
-            if (sources.Errors.Count == 0) SyncLibrary(cat, state);  // a failed source must not empty the library
-            else logger.Warn("cloud games library not changed: " + string.Join("; ", sources.Errors));
+            // A failed source must not take its tags off your games or empty the library: change nothing until all load.
+            if (sources.Errors.Count == 0)
+            {
+                Apply(report.Rows.Where(r => r.Game != null).ToList(), state);  // with links or tags off, this removes ours
+                SyncLibrary(cat, state);
+            }
+            else logger.Warn("library and tags not changed: " + string.Join("; ", sources.Errors));
             Notify(report, state);
             state.LastRun = DateTime.UtcNow;
             SaveState(state);
@@ -426,7 +430,7 @@ namespace CloudAvailability
         private void RemoveAll()
         {
             if (Interlocked.Exchange(ref running, 1) == 1)  // an update is changing the same tags: wait for it
-            { PlayniteApi.Dialogs.ShowMessage("An update is running. Try again in a minute.", "Where to play"); return; }
+            { PlayniteApi.Dialogs.ShowMessage("An update is running. Try again in a minute.", "ALL Cloud Gaming"); return; }
             try { RemoveOurs(); } finally { Interlocked.Exchange(ref running, 0); }
         }
 
@@ -454,7 +458,7 @@ namespace CloudAvailability
             var n = st.OurTags.Count;
             st.OurTags.Clear(); st.OurLinks.Clear();
             SaveState(st);
-            PlayniteApi.Dialogs.ShowMessage("Removed the " + n + " tags and the links this add-on made. Your own tags and links were not touched.", "Where to play");
+            PlayniteApi.Dialogs.ShowMessage("Removed the " + n + " tags and the links this add-on made. Your own tags and links were not touched.", "ALL Cloud Gaming");
         }
 
         // ---------- Alerts ----------
@@ -474,7 +478,7 @@ namespace CloudAvailability
                 seen[r.Key] = keys;
             }
             state.Seen = seen;
-            if (S.NotifyArrivals && arrived.Count > 0) Post("CloudAvailability_arrived", "Where to play: " + arrived.Count + " new", arrived);
+            if (S.NotifyArrivals && arrived.Count > 0) Post("CloudAvailability_arrived", "ALL Cloud Gaming: " + arrived.Count + " new", arrived);
             report.NewThisRun = arrived;
         }
 
@@ -582,6 +586,8 @@ namespace CloudAvailability
             .Select(g => Tuple.Create(g.Key, g.Count(r => r.Store != null && r.All.Any(o => o.Cloud && o.ArrivesOn == null && Stores.CopyStores(o).Contains(r.Store))), g.Count()))
             .OrderByDescending(t => t.Item2).ThenByDescending(t => t.Item3).ThenBy(t => t.Item1).ToList();
 
+
+        public const string Unchanged = "So nothing in your library or tags was changed this time; it tries again at the next update.";
 
         public string Summary()
         {
