@@ -232,7 +232,7 @@ namespace CloudAvailability
             // A failed source must not take its tags off your games or empty the library: change nothing until all load.
             if (sources.Errors.Count == 0)
             {
-                Apply(report.Rows.Where(r => r.Game != null).ToList(), state);  // with links or tags off, this removes ours
+                OnUi(() => Apply(report.Rows.Where(r => r.Game != null).ToList(), state));  // with links or tags off, this removes ours
                 SyncLibrary(cat, state);
             }
             else logger.Warn("library and tags not changed: " + string.Join("; ", sources.Errors));
@@ -319,9 +319,13 @@ namespace CloudAvailability
             List<string> Platforms(List<Offer> offers) => offers.Select(o => Service.All.FirstOrDefault(x => x.Code == o.Service)?.Name).Where(n => n != null).Distinct().ToList();
             List<string> Tags(List<Offer> offers) => prefix == null ? new List<string>() : TagNames(offers, DateTime.Today).Distinct().Select(t => prefix + t).Select(t => { st.OurTags.Add(t); return t; }).ToList();
 
-            using (db.BufferedUpdate())
+            // Every database change runs on Playnite's UI thread: changed from a background thread, Playnite's own lists
+            // crash ("Collection was modified"), which happened on the first big import. New games go in batches so the
+            // window stays responsive; their covers download in the background and are added afterwards.
+            HashSet<Guid> managed = null;
+            OnUi(() => { using (db.BufferedUpdate())
             {
-                var managed = OurTagIds(st);
+                managed = OurTagIds(st);
                 var source = db.Sources.Add(LibraryName).Id;
                 foreach (var g in db.Games.Where(x => x.PluginId == Id).ToList())
                 {
@@ -344,24 +348,68 @@ namespace CloudAvailability
                     g.IsInstalled = playable;  // "installed" = Play works; a coming game can't be played yet
                     db.Games.Update(g);
                 }
-                foreach (var kv in wanted)
+            } });
+            var covers = new List<Tuple<Guid, string>>();
+            foreach (var batch in wanted.Select((kv, i) => new { kv, i }).GroupBy(x => x.i / 100, x => x.kv).ToList())
+                OnUi(() => { using (db.BufferedUpdate()) foreach (var kv in batch)
                 {
                     var d = cat.DetailsFor(kv.Value[0].Title);
-                    db.ImportGame(new GameMetadata
+                    var added = db.ImportGame(new GameMetadata
                     {
                         GameId = kv.Key, Name = kv.Value[0].Title, Source = new MetadataNameProperty(LibraryName), IsInstalled = kv.Value[0].ArrivesOn == null,
                         Tags = new HashSet<MetadataProperty>(Tags(kv.Value).Select(t => new MetadataNameProperty(t))),
                         Links = Links(kv.Value),
                         Platforms = Props(Platforms(kv.Value)),
                         Description = Describe(d), ReleaseDate = Released(d),
-                        CoverImage = Cover(d) is string cover ? new MetadataFile(cover) : null,
                         Genres = Props(d?.genres), Developers = Props(d?.developers), Publishers = Props(d?.publishers), Features = Props(d?.modes),
                     }, this);
-                }
-                // Our tags nobody uses any more (old "Play: Game Pass" and the like) go too. Never a tag we didn't make.
+                    if (added != null && Cover(d) is string cover) covers.Add(Tuple.Create(added.Id, cover));
+                } });
+            // Our tags nobody uses any more (old "Play: Game Pass" and the like) go too. Never a tag we didn't make.
+            OnUi(() => { using (db.BufferedUpdate())
+            {
                 var used = new HashSet<Guid>(db.Games.SelectMany(x => x.TagIds ?? new List<Guid>()));
                 foreach (var id in managed.Where(id => !used.Contains(id)).ToList()) { st.OurTags.Remove(db.Tags.Get(id)?.Name); db.Tags.Remove(id); }
-            }
+            } });
+            AddCovers(covers);
+        }
+
+        // Covers of newly added games: downloaded here (background), added to the database on the UI thread, 20 at a time.
+        private void AddCovers(List<Tuple<Guid, string>> covers)
+        {
+            if (covers.Count == 0) return;
+            var db = PlayniteApi.Database;
+            var tmp = Path.Combine(Path.GetTempPath(), "AllCloudGaming_covers");
+            Directory.CreateDirectory(tmp);
+            using (var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(20), MaxResponseContentBufferSize = 5 * 1024 * 1024 })
+                foreach (var batch in covers.Select((c, i) => new { c, i }).GroupBy(x => x.i / 20, x => x.c).ToList())
+                {
+                    var files = new List<Tuple<Guid, string>>();
+                    foreach (var c in batch)
+                    {
+                        try
+                        {
+                            var bytes = http.GetByteArrayAsync(c.Item2).GetAwaiter().GetResult();
+                            var file = Path.Combine(tmp, c.Item1 + Path.GetExtension(new Uri(c.Item2).AbsolutePath));
+                            File.WriteAllBytes(file, bytes);
+                            files.Add(Tuple.Create(c.Item1, file));
+                        }
+                        catch (Exception e) { logger.Warn(e, "cover not downloaded: " + c.Item2); }
+                    }
+                    OnUi(() => { using (db.BufferedUpdate()) foreach (var f in files)
+                    {
+                        var g = db.Games.Get(f.Item1);
+                        if (g != null && string.IsNullOrEmpty(g.CoverImage)) { g.CoverImage = db.AddFile(f.Item2, g.Id); db.Games.Update(g); }
+                    } });
+                    foreach (var f in files) try { File.Delete(f.Item2); } catch { }
+                }
+        }
+
+        // Runs a database change on Playnite's UI thread (straight away if already there, e.g. in tests or menus).
+        private void OnUi(Action a)
+        {
+            var d = PlayniteApi.MainView?.UIDispatcher;
+            if (d == null || d.CheckAccess()) a(); else d.Invoke(a);
         }
 
         // Your games: only our own tags and links change (see OurTagIds); everything else on the game is left as it is.
