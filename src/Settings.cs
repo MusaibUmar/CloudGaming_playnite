@@ -48,7 +48,7 @@ namespace CloudAvailability
         public bool Quiet { get; set; } = true;
         public bool NotifyArrivals { get; set; } = true;
 
-        public bool ShowStatsPage { get; set; } = true;         // the "Cloud gaming statistics" sidebar page
+        public bool ShowStatsPage { get; set; } = true;         // the "Cloud Games Statistics" sidebar page
 
         public bool SetupDone { get; set; } = false;            // first-start setup shown
         public bool CheckForUpdates { get; set; } = true;       // a GitHub release check once a day (quiet mode still shows nothing)

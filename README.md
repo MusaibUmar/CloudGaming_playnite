@@ -1,10 +1,10 @@
 # ALL Cloud Gaming — Playnite add-on
 
-![Cloud gaming statistics](docs/stats.png)
+![Cloud Games Statistics](docs/stats.png)
 
 Two things in one add-on:
 
-1. **A "Cloud Gaming" library** of the games your cloud subscriptions stream: one entry per game, even when several services have it. Play opens your top-ranked service in the browser, and the right-click menu has the others.
+1. **An "All Cloud Games" library** of the games your cloud subscriptions stream: one entry per game, even when several services have it. Play opens your top-ranked service in the browser, and the right-click menu has the others.
 2. **Tags and links on the games you own** for the cloud services that stream *your copy*: GeForce Now, Boosteroid, Nintendo Cloud, and Xbox / PlayStation cloud for copies from their stores.
 
 | Service | Kind | Where the data comes from |
@@ -22,7 +22,7 @@ What it does in Playnite:
 - **Tags**: library games get their services (`Play: Xbox Cloud Gaming`, `Play: Amazon Luna`, ...) plus `Play: Leaving soon` / `Play: Coming soon` for Xbox, PlayStation and Luna. Your own games get `Play: GeForce Now`, `Play: Boosteroid`, ...
 - **Links** `▶ Play on GeForce Now` … on the game page and in the right-click menu → *Where to play*.
 - **Alerts** (Playnite notifications, off by default): one of your games starts streaming with your copy somewhere.
-- **Cloud gaming statistics** (sidebar, ☁): how many of the games you own each cloud service streams *with your copy* (top 3 first), and per library; tick libraries to see their numbers alone. Xbox / PlayStation / Nintendo Cloud count only copies from that console's store; GeForce Now and Boosteroid use their own games lists for which stores each game supports.
+- **Cloud Games Statistics** (sidebar, ☁): how many of the games you own each cloud service streams *with your copy* (top 3 first), and per library; tick libraries to see their numbers alone. Xbox / PlayStation / Nintendo Cloud count only copies from that console's store; GeForce Now and Boosteroid use their own games lists for which stores each game supports.
 - **Genre filter** (settings → Advanced): leave out cloud games with genres or themes you don't want, e.g. `RPG, Horror`, for all services at once.
 - A game that leaves every service is removed from the library, unless you've played it: then it stays, tagged `Play: Not streaming any more`.
 - If you use our Game Pass, PS Plus or Luna catalogue plugin, turn that service off here, or the games show twice. Games those plugins add are skipped for tags by default.

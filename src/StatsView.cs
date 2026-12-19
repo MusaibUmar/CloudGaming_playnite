@@ -35,7 +35,7 @@ namespace CloudAvailability
             var r = get();
             var root = new StackPanel { Margin = new Thickness(20, 12, 20, 20) };
             var head = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
-            head.Children.Add(new TextBlock { Text = "Cloud gaming", FontSize = 22, VerticalAlignment = VerticalAlignment.Center });
+            head.Children.Add(new TextBlock { Text = "Cloud Games Statistics", FontSize = 22, VerticalAlignment = VerticalAlignment.Center });
             if (update != null)
             {
                 var b = new Button { Content = "Update now", Padding = new Thickness(14, 3, 14, 3), Margin = new Thickness(20, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };

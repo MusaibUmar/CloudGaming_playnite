@@ -32,7 +32,7 @@ namespace CloudAvailability
         private void Setup()
         {
             Title("Welcome to ALL Cloud Gaming");
-            Note("Tell it what you use. Your subscriptions' cloud games go in a Cloud Gaming library, and your own games get tagged with the services that stream your copy. You can change all of this later in the add-on's settings.");
+            Note("Tell it what you use. Your subscriptions' cloud games go in an All Cloud Games library, and your own games get tagged with the services that stream your copy. You can change all of this later in the add-on's settings.");
             CountrySection("1  Your country");
             ServicesSection("2  Your services");
             Header("3  Notifications");
@@ -52,7 +52,7 @@ namespace CloudAvailability
             Check("Settings.AddLinks", "Add play links to your games (in your service order)");
             LibrariesSection();
             Check("Settings.SkipCatalogueGames", "Skip games added by the PS Plus, Game Pass and Luna catalogue plugins");
-            Check("Settings.ShowStatsPage", "Show the \"Cloud gaming statistics\" page in the sidebar (restart Playnite to apply)");
+            Check("Settings.ShowStatsPage", "Show the \"Cloud Games Statistics\" page in the sidebar (restart Playnite to apply)");
 
             Header("Notifications");
             Check("Quiet", "Quiet: never show notifications");
@@ -101,7 +101,7 @@ namespace CloudAvailability
             Note("Tick what you use. Drag ⠿ to put your favourites on top: links and tags follow this order. Greyed out = not available in your country.");
             var included = new StackPanel();
             var own = new StackPanel();
-            SubHeader("Play without owning the game", "Their cloud games go in your library as \"Cloud Gaming\". If you use our Game Pass, PS Plus or Luna plugin, turn that service off here.");
+            SubHeader("Play without owning the game", "Their cloud games go in your library as \"All Cloud Games\". If you use our Game Pass, PS Plus or Luna plugin, turn that service off here.");
             panel.Children.Add(included);
             SubHeader("Bring your own game", "Streams games you own on a store it supports. A PlayStation or Switch copy doesn't count for PC services.");
             panel.Children.Add(own);

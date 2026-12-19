@@ -45,7 +45,8 @@ namespace CloudAvailability
         public override string Name => LibraryName;
         public override LibraryClient Client { get; } = null;
         public override string LibraryIcon { get; } = Path.Combine(Path.GetDirectoryName(typeof(CloudAvailabilityPlugin).Assembly.Location), "icon.png");
-        private const string LibraryName = "Cloud Gaming";
+        private const string LibraryName = "All Cloud Games";
+        private const string OldLibraryName = "Cloud Gaming";  // before 19 Dec 2026: our games move to the new name
         private const string Coming = "Coming soon", Leaving = "Leaving soon", Gone = "Not streaming any more";
         private static readonly HashSet<string> Dated = new HashSet<string> { "xbox", "playstation", "luna" };  // leaving / coming tags only for these
 
@@ -137,7 +138,7 @@ namespace CloudAvailability
             if (!S.ShowStatsPage) yield break;  // Playnite asks once at startup, so this applies after a restart
             yield return new SidebarItem
             {
-                Title = "Cloud gaming statistics",
+                Title = "Cloud Games Statistics",
                 Type = SiderbarItemType.View,
                 Icon = new TextBlock { Text = "☁", FontSize = 22, FontFamily = new System.Windows.Media.FontFamily("Segoe UI Symbol") },
                 Opened = () => new StatsView(() => LastReport, () => UpdateWithProgress(showSummary: false), () => LastError,
@@ -317,6 +318,7 @@ namespace CloudAvailability
             using (db.BufferedUpdate())
             {
                 var managed = OurTagIds(st);
+                var source = db.Sources.Add(LibraryName).Id;
                 foreach (var g in db.Games.Where(x => x.PluginId == Id).ToList())
                 {
                     var have = wanted.TryGetValue(g.GameId, out var offers);
@@ -327,10 +329,12 @@ namespace CloudAvailability
                     var links = (g.Links ?? new ObservableCollection<Link>()).Where(l => !IsOurLink(st, l)).Concat(have ? Links(offers) : new List<Link>()).ToList();
                     var playable = have && offers.Any(o => o.ArrivesOn == null);
                     var filled = have && Fill(g, cat.DetailsFor(offers[0].Title));
+                    var sourceId = g.Source?.Name == OldLibraryName ? source : g.SourceId;
                     var platforms = have ? Platforms(offers).Select(n => db.Platforms.Add(n).Id).ToList() : g.PlatformIds ?? new List<Guid>();
-                    if (!filled && g.IsInstalled == playable && new HashSet<Guid>(platforms).SetEquals(g.PlatformIds ?? new List<Guid>()) && new HashSet<Guid>(tags).SetEquals(g.TagIds ?? new List<Guid>())
+                    if (!filled && g.SourceId == sourceId && g.IsInstalled == playable && new HashSet<Guid>(platforms).SetEquals(g.PlatformIds ?? new List<Guid>()) && new HashSet<Guid>(tags).SetEquals(g.TagIds ?? new List<Guid>())
                         && links.Select(l => l.Name + l.Url).SequenceEqual((g.Links ?? new ObservableCollection<Link>()).Select(l => l.Name + l.Url))) continue;
                     g.TagIds = tags;
+                    g.SourceId = sourceId;
                     g.PlatformIds = platforms;
                     g.Links = new ObservableCollection<Link>(links);
                     g.IsInstalled = playable;  // "installed" = Play works; a coming game can't be played yet
