@@ -32,6 +32,17 @@ namespace CloudAvailability
         public Dictionary<string, IgdbGame> games { get; set; }
         public Dictionary<string, string> titles { get; set; }  // Xbox / PS Plus / Luna store title -> IGDB id, for games Cloud Dosage lacks
     }
+    // /igdb.changes.json: the last days of changes to igdb.json, each step from one version (its SHA-256, our ETag) to the next.
+    public class IgdbChanges { public string latest { get; set; } public List<IgdbStep> steps { get; set; } }
+    public class IgdbStep
+    {
+        public string from { get; set; }
+        public string to { get; set; }
+        public Dictionary<string, IgdbGame> games { get; set; }
+        public Dictionary<string, string> titles { get; set; }
+        public List<string> del_games { get; set; }
+        public List<string> del_titles { get; set; }
+    }
     public class IgdbGame
     {
         public string name { get; set; }
@@ -111,6 +122,14 @@ namespace CloudAvailability
         private readonly string dir;
         public Http(string dir) { this.dir = dir; }
 
+        public static void Save(string file, string body)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file));
+            File.WriteAllText(file + ".tmp", body);
+            if (File.Exists(file)) File.Delete(file);
+            File.Move(file + ".tmp", file);
+        }
+
         public string Get(string url, string cacheName, double hours, string postJson = null)
         {
             var file = Path.Combine(dir, cacheName);
@@ -137,10 +156,7 @@ namespace CloudAvailability
                     var body = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
                     var start = body.TrimStart();
                     if (!(start.StartsWith("{") || start.StartsWith("["))) throw new Exception("not JSON (a login page or an error page?)");
-                    Directory.CreateDirectory(dir);
-                    File.WriteAllText(file + ".tmp", body);
-                    if (File.Exists(file)) File.Delete(file);
-                    File.Move(file + ".tmp", file);
+                    Save(file, body);
                     if (resp.Headers.ETag != null) File.WriteAllText(etagFile, resp.Headers.ETag.ToString());
                     return body;
                 }
@@ -167,6 +183,7 @@ namespace CloudAvailability
 
         // Playnite's serializer only works inside Playnite; tests/Check.cs swaps in Newtonsoft directly.
         public static Func<string, Type, object> JsonOverride;
+        public static Func<object, string> ToJsonOverride;
         private static T Json<T>(string text) where T : class =>
             JsonOverride != null ? (T)JsonOverride(text, typeof(T)) : Serialization.FromJson<T>(text);
 
@@ -183,12 +200,46 @@ namespace CloudAvailability
             // Details only fill in the library games: a failure here is logged, not an error that holds the library back.
             try
             {
-                var f = Json<IgdbFile>(http.Get(s.CloudApiUrl.TrimEnd('/') + "/igdb.json", "igdb.json", s.UpdateHours));
+                var f = Igdb(s);
                 cat.Details = f?.games ?? cat.Details;
                 foreach (var kv in f?.titles ?? new Dictionary<string, string>()) cat.SetIgdb(kv.Key, kv.Value);  // after Cloud Dosage's ids, which win
             }
             catch (Exception e) { logger.Warn(e, "IGDB details not loaded"); }
             return cat;
+        }
+
+        // igdb.json is ~8 MB but changes by a few dozen games a day. When /igdb.changes.json reaches back to our copy,
+        // we patch it; the whole file downloads only when our copy is missing or older than the changes go back (14 days).
+        public IgdbFile Igdb(CloudSettings s)
+        {
+            var api = s.CloudApiUrl.TrimEnd('/');
+            var file = Path.Combine(dir, "igdb.json");
+            try
+            {
+                var have = File.Exists(file) && File.Exists(file + ".etag") ? File.ReadAllText(file + ".etag").Trim().Replace("W/", "").Trim('"') : null;
+                var ch = have == null ? null : Json<IgdbChanges>(http.Get(api + "/igdb.changes.json", "igdb.changes.json", s.UpdateHours));
+                var steps = ch?.steps ?? new List<IgdbStep>();
+                var i = steps.FindIndex(x => x.from == have);
+                if (have != null && have == ch?.latest) File.SetLastWriteTimeUtc(file, DateTime.UtcNow);  // ours is the latest: nothing to ask for
+                else if (i >= 0 && steps.Last().to == ch.latest && steps.Skip(i + 1).Select((x, k) => x.from == steps[i + k].to).All(ok => ok))
+                {
+                    var f = Json<IgdbFile>(File.ReadAllText(file));
+                    f.games = f.games ?? new Dictionary<string, IgdbGame>();
+                    f.titles = f.titles ?? new Dictionary<string, string>();
+                    foreach (var x in steps.Skip(i))
+                    {
+                        foreach (var kv in x.games ?? new Dictionary<string, IgdbGame>()) f.games[kv.Key] = kv.Value;
+                        foreach (var k in x.del_games ?? new List<string>()) f.games.Remove(k);
+                        foreach (var kv in x.titles ?? new Dictionary<string, string>()) f.titles[kv.Key] = kv.Value;
+                        foreach (var k in x.del_titles ?? new List<string>()) f.titles.Remove(k);
+                    }
+                    Http.Save(file, ToJsonOverride != null ? ToJsonOverride(f) : Serialization.ToJson(f));
+                    File.WriteAllText(file + ".etag", "\"" + ch.latest + "\"");
+                    return f;
+                }
+            }
+            catch (Exception e) { logger.Warn(e, "IGDB changes not applied; the whole file downloads if it changed"); }
+            return Json<IgdbFile>(http.Get(api + "/igdb.json", "igdb.json", s.UpdateHours));
         }
 
         // Sora Stream's own list, support.sorastream.com "In which countries is Sora Stream available?" (checked 19 Dec 2026).

@@ -182,6 +182,33 @@ static class Check
         return rep.Owned();
     }
 
+    // Patching igdb.json from /igdb.changes.json: offline (fresh cache files), then a copy the changes don't reach (downloads whole).
+    static void IgdbChanges(string dir, CloudSettings s)
+    {
+        Sources.ToJsonOverride = o => Newtonsoft.Json.JsonConvert.SerializeObject(o);
+        var d = Path.Combine(dir, "igdb_changes_test");
+        if (Directory.Exists(d)) Directory.Delete(d, true);
+        Directory.CreateDirectory(d);
+        void Seed(string etag)
+        {
+            File.WriteAllText(Path.Combine(d, "igdb.json"), "{\"games\":{\"1\":{\"name\":\"A\"},\"2\":{\"name\":\"B\"}},\"titles\":{\"x\":\"1\"}}");
+            File.WriteAllText(Path.Combine(d, "igdb.json.etag"), etag);
+            File.WriteAllText(Path.Combine(d, "igdb.changes.json"), "{\"latest\":\"ccc\",\"steps\":[" +
+                "{\"from\":\"zzz\",\"to\":\"aaa\",\"games\":{},\"titles\":{},\"del_games\":[],\"del_titles\":[]}," +
+                "{\"from\":\"aaa\",\"to\":\"bbb\",\"games\":{\"3\":{\"name\":\"C\"}},\"titles\":{},\"del_games\":[\"1\"],\"del_titles\":[]}," +
+                "{\"from\":\"bbb\",\"to\":\"ccc\",\"games\":{\"2\":{\"name\":\"B2\"}},\"titles\":{\"y\":\"3\"},\"del_games\":[],\"del_titles\":[\"x\"]}]}");
+        }
+        Seed("W/\"aaa\"");
+        var f = new Sources(d).Igdb(s);
+        Ok(f.games.Count == 2 && !f.games.ContainsKey("1") && f.games["2"].name == "B2" && f.games["3"].name == "C"
+           && f.titles.Count == 1 && f.titles["y"] == "3" && File.ReadAllText(Path.Combine(d, "igdb.json.etag")) == "\"ccc\"", "IGDB changes: two steps applied to our copy, nothing downloaded");
+        var again = new Sources(d).Igdb(s);
+        Ok(again.games.Count == 2 && again.games["2"].name == "B2", "IGDB changes: the patched copy reads back");
+        Seed("\"qqq\"");
+        File.SetLastWriteTimeUtc(Path.Combine(d, "igdb.json"), DateTime.UtcNow.AddDays(-2));
+        Ok(new Sources(d).Igdb(s).games.Count > 10000, "IGDB changes: a copy the changes don't reach downloads the whole file");
+    }
+
     static void Live(string dir)
     {
         var s = new CloudSettings { GamePassCountry = "GB", PsPlusCountry = "GB", LunaRegion = "GB", UpdateHours = 6 };
@@ -215,6 +242,7 @@ static class Check
         var hk = cat.DetailsFor("Hollow Knight");
         Console.WriteLine($"  IGDB details: {cat.Details.Count} games; Hollow Knight: {string.Join(", ", hk?.genres ?? new List<string>())} | {hk?.cover}");
         Ok(cat.Details.Count > 10000 && hk?.genres?.Count > 0 && hk.cover?.StartsWith("https://images.igdb.com/") == true, "IGDB details from our cloud gaming API");
+        IgdbChanges(dir, s);
         var cloudLib = CloudAvailabilityPlugin.CloudLibrary(cat, s);
         Console.WriteLine($"  library games with IGDB details: {cloudLib.Count(kv => cat.DetailsFor(kv.Value[0].Title) != null)} of {cloudLib.Count}");
         foreach (var svc in new[] { "xbox", "playstation", "luna", "blacknut", "antstream", "sora" })
