@@ -135,6 +135,8 @@ namespace CloudAvailability
                     }
                     resp.EnsureSuccessStatusCode();
                     var body = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+                    var start = body.TrimStart();
+                    if (!(start.StartsWith("{") || start.StartsWith("["))) throw new Exception("not JSON (a login page or an error page?)");
                     Directory.CreateDirectory(dir);
                     File.WriteAllText(file + ".tmp", body);
                     if (File.Exists(file)) File.Delete(file);
@@ -247,6 +249,7 @@ namespace CloudAvailability
             if (local && !File.Exists(s.CloudIndexPath)) throw new Exception("cloud index not found at " + s.CloudIndexPath);
             var idx = Json<CloudIndex>(local ? File.ReadAllText(s.CloudIndexPath)
                 : http.Get(s.CloudApiUrl.TrimEnd('/') + "/index.json", "cloud_index.json", s.UpdateHours));
+            if ((idx?.games?.Count ?? 0) < 1000) throw new Exception("cloud index: only " + (idx?.games?.Count ?? 0) + " games");  // ~11,800 in Dec 2026
             CloudSource = "index made " + (idx.generated_at?.Length >= 10 ? idx.generated_at.Substring(0, 10) : "?");
             var names = idx.services ?? new Dictionary<string, string>();
             foreach (var g in idx.games ?? new List<CloudGame>())
@@ -343,6 +346,7 @@ namespace CloudAvailability
             var cc = Code(s.GamePassCountry);
             var plan = s.XboxPlan();
             var f = Json<SubsFile>(http.Get($"{s.SubsApiUrl.TrimEnd('/')}/gamepass/{cc}.json", $"gamepass_{cc}.json", s.UpdateHours));
+            if ((f?.games?.Count ?? 0) == 0) throw new Exception("Game Pass list for " + cc + " is empty");
             Offer New(string url) => new Offer { Service = "xbox", Label = "Xbox Cloud Gaming", Url = url, Cloud = true };
             foreach (var g in f?.games ?? new List<SubsGame>())
             {
@@ -362,6 +366,7 @@ namespace CloudAvailability
         {
             var cc = Code(s.PsPlusCountry);
             var f = Json<SubsFile>(http.Get($"{s.SubsApiUrl.TrimEnd('/')}/psplus/{cc}.json", $"psplus_{cc}.json", s.UpdateHours));
+            if ((f?.games?.Count ?? 0) == 0) throw new Exception("PS Plus list for " + cc + " is empty");  // a whole empty list is broken; zero streaming games can be real
             Offer New(string url) => new Offer { Service = "playstation", Label = "PlayStation Plus Premium", Url = url, Cloud = true };
             foreach (var g in (f?.games ?? new List<SubsGame>()).Where(g => g.streaming))
             { var o = New(g.url); o.LastDay = g.leaving ? g.last_day : null; cat.Add(g.title, null, o); }
@@ -374,6 +379,7 @@ namespace CloudAvailability
         {
             var cc = Code(s.LunaRegion);
             var f = Json<LunaFile>(http.Get($"{s.LunaApiUrl.TrimEnd('/')}/games?region={cc}", $"luna_{cc}.json", s.UpdateHours));
+            if ((f?.games?.Count ?? 0) == 0) throw new Exception("Luna list for " + cc + " is empty");
             foreach (var g in (f?.games ?? new List<LunaGame>()).Where(g => s.LunaWants(g.category)))
                 cat.Add(g.name, null, new Offer { Service = "luna", Label = g.category == "premium" ? "Luna Premium" : "Luna Standard", Url = g.url, Cloud = true });
         }

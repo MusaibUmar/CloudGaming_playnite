@@ -34,7 +34,7 @@ namespace CloudAvailability
 
         private readonly string dataDir, stateFile;
         private readonly UpdateChecker updates;
-        private int running;
+        private int running, again;  // again: a forced run was asked for while one ran (settings saved mid-run)
         public volatile Report LastReport;
         public volatile string LastError;  // shown on the stats screen while there's no report
 
@@ -114,7 +114,7 @@ namespace CloudAvailability
         }
 
         // Links come from our data and Cloud Dosage: only plain https reaches the browser.
-        private static string SafeUrl(string url) =>
+        public static string SafeUrl(string url) =>
             Uri.TryCreate(url ?? "", UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps && string.IsNullOrEmpty(u.UserInfo) ? u.AbsoluteUri : null;
 
         public override IEnumerable<MainMenuItem> GetMainMenuItems(GetMainMenuItemsArgs args)
@@ -145,7 +145,8 @@ namespace CloudAvailability
             var g = args.Games[0];
             var links = (g.Links ?? new ObservableCollection<Link>()).Where(l => l.Name?.StartsWith(LinkMark) == true).ToList();
             foreach (var l in links)
-                yield return new GameMenuItem { MenuSection = "Where to play", Description = l.Name.Substring(LinkMark.Length), Action = _ => System.Diagnostics.Process.Start(l.Url) };
+                if (SafeUrl(l.Url) is string url)  // anyone can add a "▶ " link: only plain https reaches the browser, never a file or program
+                    yield return new GameMenuItem { MenuSection = "Where to play", Description = l.Name.Substring(LinkMark.Length), Action = _ => System.Diagnostics.Process.Start(url) };
         }
 
         // ---------- Update ----------
@@ -163,9 +164,11 @@ namespace CloudAvailability
 
         private void SafeUpdate(bool force, GlobalProgressActionArgs progress)
         {
-            if (Interlocked.Exchange(ref running, 1) == 1) return;  // one run at a time
+            if (force) Interlocked.Exchange(ref again, 1);
+            if (Interlocked.Exchange(ref running, 1) == 1) return;  // one run at a time; the running one repeats if `again` is set
             try
             {
+                force = Interlocked.Exchange(ref again, 0) == 1;
                 var state = LoadState();
                 if (!force && LastReport != null && state.LastRun != null && DateTime.UtcNow - state.LastRun.Value < TimeSpan.FromHours(Math.Max(1, S.UpdateHours))) return;
                 Update(state);
@@ -176,7 +179,11 @@ namespace CloudAvailability
                 LastError = e.Message;
                 if (!S.Quiet) PlayniteApi.Notifications.Add(new NotificationMessage("CloudAvailability_error", "Where to play: update failed: " + e.Message, NotificationType.Error));
             }
-            finally { Interlocked.Exchange(ref running, 0); }
+            finally
+            {
+                Interlocked.Exchange(ref running, 0);
+                if (Volatile.Read(ref again) == 1) UpdateInBackground(force: true);  // asked for while this one ran: the new settings apply now
+            }
         }
 
         private void Update(State state)
@@ -214,7 +221,8 @@ namespace CloudAvailability
                 r.Offers = r.Offers.OrderBy(o => S.Rank(o.Service)).ToList();
                 r.Buy = r.Buy.OrderBy(o => S.Rank(o.Service)).ToList();
             }
-            if (S.AddTags || S.AddLinks) Apply(report.Rows.Where(r => r.Game != null).ToList());
+            DropOldTags();
+            Apply(report.Rows.Where(r => r.Game != null).ToList());  // always: with links or tags off it removes ours
             if (sources.Errors.Count == 0) SyncLibrary(cat);  // a failed source must not empty the library
             else logger.Warn("cloud games library not changed: " + string.Join("; ", sources.Errors));
             Notify(report, state);
@@ -305,7 +313,7 @@ namespace CloudAvailability
                 {
                     var have = wanted.TryGetValue(g.GameId, out var offers);
                     wanted.Remove(g.GameId);
-                    if (!have && g.Playtime == 0) { db.Games.Remove(g); continue; }
+                    if (!have && g.Playtime == 0 && !g.Favorite) { db.Games.Remove(g); continue; }  // played or favourite: kept, tagged "Not streaming any more"
                     var tags = (g.TagIds ?? new List<Guid>()).Where(id => !managed.Contains(id))
                         .Concat((have ? Tags(offers) : prefix == null ? new List<string>() : new List<string> { prefix + Gone }).Select(n => db.Tags.Add(n).Id)).Distinct().ToList();
                     var links = (g.Links ?? new ObservableCollection<Link>()).Where(l => l.Name?.StartsWith(LinkMark) != true).Concat(have ? Links(offers) : new List<Link>()).ToList();
@@ -362,10 +370,9 @@ namespace CloudAvailability
                         var now = keep.Concat(wanted).Distinct().ToList();
                         if (!now.OrderBy(x => x).SequenceEqual((g.TagIds ?? new List<Guid>()).OrderBy(x => x))) { g.TagIds = now; changed = true; }
                     }
-                    if (S.AddLinks)
                     {
-                        var wantedLinks = offers.Where(o => o.Url != null && o.ArrivesOn == null)
-                            .Select(o => new Link(LinkMark + (o.Cloud ? "Play on " + o.Label : o.Label), o.Url)).ToList();
+                        var wantedLinks = offers.Where(o => S.AddLinks && SafeUrl(o.Url) != null && o.ArrivesOn == null)
+                            .Select(o => new Link(LinkMark + (o.Cloud ? "Play on " + o.Label : o.Label), SafeUrl(o.Url))).ToList();
                         var old = (g.Links ?? new ObservableCollection<Link>()).ToList();
                         var kept = old.Where(l => l.Name?.StartsWith(LinkMark) != true).ToList();
                         var current = old.Where(l => l.Name?.StartsWith(LinkMark) == true).Select(l => l.Name + l.Url).OrderBy(x => x);
@@ -375,6 +382,25 @@ namespace CloudAvailability
                     if (changed) db.Games.Update(g);
                 }
             }
+        }
+
+        // The prefix changed or tags were switched off: the old prefix's tags would otherwise stay on every game.
+        private void DropOldTags()
+        {
+            var now = S.AddTags && (S.TagPrefix ?? "").Trim().Length > 0 ? S.TagPrefix : null;
+            var old = S.ManagedTagPrefix;
+            if (!string.IsNullOrWhiteSpace(old) && old != now)
+            {
+                var db = PlayniteApi.Database;
+                using (db.BufferedUpdate())
+                {
+                    var ids = new HashSet<Guid>(db.Tags.Where(t => t.Name?.StartsWith(old) == true).Select(t => t.Id));
+                    foreach (var g in db.Games.Where(x => x.TagIds?.Any(ids.Contains) == true).ToList())
+                    { g.TagIds = g.TagIds.Where(id => !ids.Contains(id)).ToList(); db.Games.Update(g); }
+                    foreach (var id in ids) db.Tags.Remove(id);
+                }
+            }
+            if (S.ManagedTagPrefix != now) { S.ManagedTagPrefix = now; SavePluginSettings(S); }
         }
 
         private void RemoveAll()
@@ -406,6 +432,7 @@ namespace CloudAvailability
         {
             var first = state.Seen.Count == 0;
             var arrived = new List<string>();
+            var seen = new Dictionary<string, List<string>>();  // only games still in the library, so state.json doesn't grow forever
             foreach (var r in report.Rows)
             {
                 var all = r.All.ToList();
@@ -413,8 +440,9 @@ namespace CloudAvailability
                 state.Seen.TryGetValue(r.Key, out var before);
                 foreach (var o in Alerts.Arrived(all, before, first || before == null).Where(o => S.Alerts(o.Service)))
                     arrived.Add($"{r.Title}: {(o.ArrivesOn != null ? "coming to " + o.Label + " on " + o.ArrivesOn : "now on " + o.Label)}{(r.Buy.Contains(o) ? " (needs: " + Stores.Needs(o.Service) + ")" : "")}");
-                state.Seen[r.Key] = keys;
+                seen[r.Key] = keys;
             }
+            state.Seen = seen;
             if (S.NotifyArrivals && arrived.Count > 0) Post("CloudAvailability_arrived", "Where to play: " + arrived.Count + " new", arrived);
             report.NewThisRun = arrived;
         }

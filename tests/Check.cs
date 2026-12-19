@@ -98,6 +98,10 @@ static class Check
         Ok(Alerts.Arrived(now, new[] { "gfn" }, false).Single().Service == "boosteroid", "arrival found");
         Ok(Alerts.Arrived(now, null, true).Count == 0, "first run is only a baseline");
         var today = new DateTime(2026, 12, 17);
+        Ok(CloudAvailabilityPlugin.SafeUrl("https://play.geforcenow.com/games?game-id=1") != null
+           && new[] { "file:///C:/Windows/System32/calc.exe", @"C:\Windows\System32\calc.exe", "javascript:alert(1)", "http://example.com/",
+                      "https://user:pw@example.com/", "ms-settings:", "", null }.All(u => CloudAvailabilityPlugin.SafeUrl(u) == null),
+           "links: only plain https reaches the browser (no files, programs, http or passwords)");
 
         var tags = CloudAvailabilityPlugin.TagNames(new List<Offer> {
             new Offer { Service = "gfn", Label = "GeForce Now", Own = true, LastDay = "2026-12-20" }, new Offer { Service = "xbox", Label = "Xbox Cloud Gaming", LastDay = "2026-12-20" },
