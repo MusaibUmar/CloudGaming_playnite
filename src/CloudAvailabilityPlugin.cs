@@ -113,9 +113,15 @@ namespace CloudAvailability
             yield return new AutomaticPlayController(args.Game) { Name = "Play in the browser", Type = AutomaticPlayActionType.Url, Path = url, TrackingMode = TrackingMode.Default };
         }
 
-        // Links come from our data and Cloud Dosage: only plain https reaches the browser.
+        // Play links come from our servers and the services' own lists. Even if one of those were tampered with, only plain https
+        // to the services' own sites reaches the browser: never a file, a program, another site (phishing) or a password in the link.
+        private static readonly string[] ServiceSites = { "xbox.com", "playstation.com", "geforcenow.com", "boosteroid.com", "antstream.com", "blacknut.com", "jiogames.com", "sorastream.com" };
+        private static readonly HashSet<string> LunaSites = new HashSet<string>(  // every Luna country's site (our Luna API, 19 Dec 2026)
+            new[] { "com", "ca", "co.uk", "de", "es", "fr", "it", "nl", "pl", "se", "com.be" }.Select(t => "luna.amazon." + t));
+        private static string Https(string url) =>
+            Uri.TryCreate(url ?? "", UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps && string.IsNullOrEmpty(u.UserInfo) && u.IsDefaultPort ? u.AbsoluteUri : null;
         public static string SafeUrl(string url) =>
-            Uri.TryCreate(url ?? "", UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps && string.IsNullOrEmpty(u.UserInfo) ? u.AbsoluteUri : null;
+            Https(url) is string s && new Uri(s).Host.ToLowerInvariant() is var h && (LunaSites.Contains(h) || ServiceSites.Any(d => h == d || h.EndsWith("." + d))) ? s : null;
 
         public override IEnumerable<MainMenuItem> GetMainMenuItems(GetMainMenuItemsArgs args)
         {
@@ -221,9 +227,9 @@ namespace CloudAvailability
                 r.Offers = r.Offers.OrderBy(o => S.Rank(o.Service)).ToList();
                 r.Buy = r.Buy.OrderBy(o => S.Rank(o.Service)).ToList();
             }
-            DropOldTags();
-            Apply(report.Rows.Where(r => r.Game != null).ToList());  // always: with links or tags off it removes ours
-            if (sources.Errors.Count == 0) SyncLibrary(cat);  // a failed source must not empty the library
+            Seed(state);
+            Apply(report.Rows.Where(r => r.Game != null).ToList(), state);  // always: with links or tags off it removes ours
+            if (sources.Errors.Count == 0) SyncLibrary(cat, state);  // a failed source must not empty the library
             else logger.Warn("cloud games library not changed: " + string.Join("; ", sources.Errors));
             Notify(report, state);
             state.LastRun = DateTime.UtcNow;
@@ -266,7 +272,7 @@ namespace CloudAvailability
         private static string Describe(IgdbGame d) => string.IsNullOrWhiteSpace(d?.summary) ? null :
             string.Concat(d.summary.Replace("\r", "").Split(new[] { "\n\n" }, StringSplitOptions.RemoveEmptyEntries)
                 .Select(p => "<p>" + System.Net.WebUtility.HtmlEncode(p.Trim()).Replace("\n", "<br>") + "</p>")) + "<p><i>Details from IGDB.com</i></p>";
-        private static string Cover(IgdbGame d) => d?.cover != null && d.cover.StartsWith("https://images.igdb.com/igdb/image/upload/") ? SafeUrl(d.cover) : null;
+        private static string Cover(IgdbGame d) => d?.cover != null && d.cover.StartsWith("https://images.igdb.com/igdb/image/upload/") ? Https(d.cover) : null;
         private static ReleaseDate? Released(IgdbGame d) =>
             DateTime.TryParseExact(d?.released ?? "", "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var r)
                 ? new ReleaseDate(r.Year, r.Month, r.Day) : (ReleaseDate?)null;
@@ -295,28 +301,30 @@ namespace CloudAvailability
 
         // A coming game is added with "Coming soon". Games that leave every service go, unless played:
         // those stay with "Not streaming any more", so playtime isn't lost.
-        private void SyncLibrary(Catalog cat)
+        private void SyncLibrary(Catalog cat, State st)
         {
             var db = PlayniteApi.Database;
             var prefix = S.AddTags && (S.TagPrefix ?? "").Trim().Length > 0 ? S.TagPrefix : null;
             var wanted = CloudLibrary(cat, S);
+            // ~3,450 in Dec 2026. Far more means a tampered or broken source: don't flood the library.
+            if (wanted.Count > 15000) { logger.Error("cloud games library: " + wanted.Count + " games, not changed"); return; }
             List<Link> Links(List<Offer> offers) => offers.Where(o => SafeUrl(o.Url) != null).GroupBy(o => o.Service).Select(g => g.First())
-                .Select(o => new Link(LinkMark + (o.ArrivesOn != null ? Service.All.First(x => x.Code == o.Service).Name + " (coming soon)" : "Play on " + TagNames(new List<Offer> { o }, DateTime.Today).First()), SafeUrl(o.Url))).ToList();
+                .Select(o => OurLink(st, LinkMark + (o.ArrivesOn != null ? Service.All.First(x => x.Code == o.Service).Name + " (coming soon)" : "Play on " + TagNames(new List<Offer> { o }, DateTime.Today).First()), SafeUrl(o.Url))).ToList();
             // Each service is a platform ("Blacknut", "Amazon Luna", ...), so the library can be filtered and grouped by it.
             List<string> Platforms(List<Offer> offers) => offers.Select(o => Service.All.FirstOrDefault(x => x.Code == o.Service)?.Name).Where(n => n != null).Distinct().ToList();
-            List<string> Tags(List<Offer> offers) => prefix == null ? new List<string>() : TagNames(offers, DateTime.Today).Distinct().Select(t => prefix + t).ToList();
+            List<string> Tags(List<Offer> offers) => prefix == null ? new List<string>() : TagNames(offers, DateTime.Today).Distinct().Select(t => prefix + t).Select(t => { st.OurTags.Add(t); return t; }).ToList();
 
             using (db.BufferedUpdate())
             {
-                var managed = prefix == null ? new HashSet<Guid>() : new HashSet<Guid>(db.Tags.Where(t => t.Name?.StartsWith(prefix) == true).Select(t => t.Id));
+                var managed = OurTagIds(st);
                 foreach (var g in db.Games.Where(x => x.PluginId == Id).ToList())
                 {
                     var have = wanted.TryGetValue(g.GameId, out var offers);
                     wanted.Remove(g.GameId);
                     if (!have && g.Playtime == 0 && !g.Favorite) { db.Games.Remove(g); continue; }  // played or favourite: kept, tagged "Not streaming any more"
                     var tags = (g.TagIds ?? new List<Guid>()).Where(id => !managed.Contains(id))
-                        .Concat((have ? Tags(offers) : prefix == null ? new List<string>() : new List<string> { prefix + Gone }).Select(n => db.Tags.Add(n).Id)).Distinct().ToList();
-                    var links = (g.Links ?? new ObservableCollection<Link>()).Where(l => l.Name?.StartsWith(LinkMark) != true).Concat(have ? Links(offers) : new List<Link>()).ToList();
+                        .Concat((have ? Tags(offers) : prefix == null ? new List<string>() : new List<string> { prefix + Gone }).Select(n => OurTag(st, n))).Distinct().ToList();
+                    var links = (g.Links ?? new ObservableCollection<Link>()).Where(l => !IsOurLink(st, l)).Concat(have ? Links(offers) : new List<Link>()).ToList();
                     var playable = have && offers.Any(o => o.ArrivesOn == null);
                     var filled = have && Fill(g, cat.DetailsFor(offers[0].Title));
                     var platforms = have ? Platforms(offers).Select(n => db.Platforms.Add(n).Id).ToList() : g.PlatformIds ?? new List<Guid>();
@@ -342,29 +350,30 @@ namespace CloudAvailability
                         Genres = Props(d?.genres), Developers = Props(d?.developers), Publishers = Props(d?.publishers), Features = Props(d?.modes),
                     }, this);
                 }
-                // Tags nobody uses any more (old "Play: Game Pass" and the like) go too.
+                // Our tags nobody uses any more (old "Play: Game Pass" and the like) go too. Never a tag we didn't make.
                 var used = new HashSet<Guid>(db.Games.SelectMany(x => x.TagIds ?? new List<Guid>()));
-                foreach (var id in managed.Where(id => !used.Contains(id)).ToList()) db.Tags.Remove(id);
+                foreach (var id in managed.Where(id => !used.Contains(id)).ToList()) { st.OurTags.Remove(db.Tags.Get(id)?.Name); db.Tags.Remove(id); }
             }
         }
 
-        private void Apply(List<Row> rows)
+        // Your games: only our own tags and links change (see OurTagIds); everything else on the game is left as it is.
+        private void Apply(List<Row> rows, State st)
         {
             var db = PlayniteApi.Database;
             var prefix = S.TagPrefix ?? "";
-            var tagsOn = S.AddTags && prefix.Trim().Length > 0;  // never manage un-prefixed tags
+            var tagsOn = S.AddTags && prefix.Trim().Length > 0;
             using (db.BufferedUpdate())
             {
-                var managed = tagsOn ? new HashSet<Guid>(db.Tags.Where(t => t.Name?.StartsWith(prefix) == true).Select(t => t.Id)) : new HashSet<Guid>();
+                var managed = OurTagIds(st);
                 var untagged = new HashSet<string>(S.UntaggedSources ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
                 foreach (var r in rows)
                 {
-                    var g = r.Game;
+                    var g = db.Games.Get(r.Game.Id);  // fresh: an edit you made during the update isn't written over
+                    if (g == null) continue;
                     var changed = false;
                     var offers = untagged.Contains(g.Source?.Name ?? "") ? new List<Offer>() : r.Offers;  // removes ours from those libraries
-                    if (tagsOn)
                     {
-                        var wanted = TagNames(offers, DateTime.Today).Distinct().Select(n => db.Tags.Add(prefix + n).Id).ToList();
+                        var wanted = tagsOn ? TagNames(offers, DateTime.Today).Distinct().Select(n => OurTag(st, prefix + n)).ToList() : new List<Guid>();
                         foreach (var id in wanted) managed.Add(id);
                         var keep = (g.TagIds ?? new List<Guid>()).Where(id => !managed.Contains(id)).ToList();
                         var now = keep.Concat(wanted).Distinct().ToList();
@@ -372,48 +381,63 @@ namespace CloudAvailability
                     }
                     {
                         var wantedLinks = offers.Where(o => S.AddLinks && SafeUrl(o.Url) != null && o.ArrivesOn == null)
-                            .Select(o => new Link(LinkMark + (o.Cloud ? "Play on " + o.Label : o.Label), SafeUrl(o.Url))).ToList();
+                            .Select(o => OurLink(st, LinkMark + (o.Cloud ? "Play on " + o.Label : o.Label), SafeUrl(o.Url))).ToList();
                         var old = (g.Links ?? new ObservableCollection<Link>()).ToList();
-                        var kept = old.Where(l => l.Name?.StartsWith(LinkMark) != true).ToList();
-                        var current = old.Where(l => l.Name?.StartsWith(LinkMark) == true).Select(l => l.Name + l.Url).OrderBy(x => x);
+                        var kept = old.Where(l => !IsOurLink(st, l)).ToList();
+                        var current = old.Where(l => IsOurLink(st, l)).Select(l => l.Name + l.Url).OrderBy(x => x);
                         if (!current.SequenceEqual(wantedLinks.Select(l => l.Name + l.Url).OrderBy(x => x)))
                         { g.Links = new ObservableCollection<Link>(kept.Concat(wantedLinks)); changed = true; }
                     }
                     if (changed) db.Games.Update(g);
                 }
+                // Our tags no game uses any more (prefix changed, tags off, service gone) go; never a tag we didn't make.
+                var used = new HashSet<Guid>(db.Games.SelectMany(x => x.TagIds ?? new List<Guid>()));
+                foreach (var id in managed.Where(id => !used.Contains(id)).ToList()) { st.OurTags.Remove(db.Tags.Get(id)?.Name); db.Tags.Remove(id); }
             }
         }
 
-        // The prefix changed or tags were switched off: the old prefix's tags would otherwise stay on every game.
-        private void DropOldTags()
+        // ---------- What is ours ----------
+        // Exactly the tag and link names this add-on made, kept in state.json; never a prefix match, so your own
+        // "Play: later" tag or "▶ Trailer" link is never touched. If state.json is lost, ours are left behind, never yours taken.
+        private HashSet<Guid> OurTagIds(State st) =>
+            new HashSet<Guid>(PlayniteApi.Database.Tags.Where(t => t.Name != null && st.OurTags.Contains(t.Name)).Select(t => t.Id));
+        private Guid OurTag(State st, string name) { st.OurTags.Add(name); return PlayniteApi.Database.Tags.Add(name).Id; }
+        private static Link OurLink(State st, string name, string url) { st.OurLinks.Add(name); return new Link(name, url); }
+        private static bool IsOurLink(State st, Link l) => l?.Name != null && st.OurLinks.Contains(l.Name);
+
+        // Installs from before 19 Dec 2026 didn't record theirs: take the names this add-on can make, and its "▶ " links.
+        private void Seed(State st)
         {
-            var now = S.AddTags && (S.TagPrefix ?? "").Trim().Length > 0 ? S.TagPrefix : null;
-            var old = S.ManagedTagPrefix;
-            if (!string.IsNullOrWhiteSpace(old) && old != now)
-            {
-                var db = PlayniteApi.Database;
-                using (db.BufferedUpdate())
-                {
-                    var ids = new HashSet<Guid>(db.Tags.Where(t => t.Name?.StartsWith(old) == true).Select(t => t.Id));
-                    foreach (var g in db.Games.Where(x => x.TagIds?.Any(ids.Contains) == true).ToList())
-                    { g.TagIds = g.TagIds.Where(id => !ids.Contains(id)).ToList(); db.Games.Update(g); }
-                    foreach (var id in ids) db.Tags.Remove(id);
-                }
-            }
-            if (S.ManagedTagPrefix != now) { S.ManagedTagPrefix = now; SavePluginSettings(S); }
+            if (st.Seeded) return;
+            var prefix = S.TagPrefix ?? "";
+            if (prefix.Trim().Length > 0)
+                foreach (var n in Service.All.Select(x => x.Name).Concat(new[] { "Blacknut", "Xbox Cloud", "PlayStation Cloud", "Nintendo Cloud", "GeForce Now",
+                             "Boosteroid", "Sora Stream Pro", "Luna Standard", "Luna Premium", Coming, Leaving, Gone }))
+                    if (PlayniteApi.Database.Tags.Any(t => t.Name == prefix + n)) st.OurTags.Add(prefix + n);
+            foreach (var l in PlayniteApi.Database.Games.SelectMany(g => g.Links ?? new ObservableCollection<Link>()).Where(l => l?.Name?.StartsWith(LinkMark) == true))
+                st.OurLinks.Add(l.Name);
+            st.Seeded = true;
         }
 
         private void RemoveAll()
         {
+            if (Interlocked.Exchange(ref running, 1) == 1)  // an update is changing the same tags: wait for it
+            { PlayniteApi.Dialogs.ShowMessage("An update is running. Try again in a minute.", "Where to play"); return; }
+            try { RemoveOurs(); } finally { Interlocked.Exchange(ref running, 0); }
+        }
+
+        private void RemoveOurs()
+        {
             var db = PlayniteApi.Database;
-            var prefix = S.TagPrefix ?? "";
+            var st = LoadState();
+            Seed(st);
             using (db.BufferedUpdate())
             {
-                var managed = prefix.Trim().Length > 0 ? new HashSet<Guid>(db.Tags.Where(t => t.Name?.StartsWith(prefix) == true).Select(t => t.Id)) : new HashSet<Guid>();
+                var managed = OurTagIds(st);
                 foreach (var g in db.Games.ToList())
                 {
                     var tags = (g.TagIds ?? new List<Guid>()).Where(id => !managed.Contains(id)).ToList();
-                    var links = (g.Links ?? new ObservableCollection<Link>()).Where(l => l.Name?.StartsWith(LinkMark) != true).ToList();
+                    var links = (g.Links ?? new ObservableCollection<Link>()).Where(l => !IsOurLink(st, l)).ToList();
                     if (tags.Count != (g.TagIds?.Count ?? 0) || links.Count != (g.Links?.Count ?? 0))
                     {
                         g.TagIds = tags;
@@ -423,7 +447,10 @@ namespace CloudAvailability
                 }
                 foreach (var id in managed) db.Tags.Remove(id);
             }
-            PlayniteApi.Dialogs.ShowMessage("Removed every tag starting with \"" + prefix + "\" and every \"" + LinkMark + "\" link.", "Where to play");
+            var n = st.OurTags.Count;
+            st.OurTags.Clear(); st.OurLinks.Clear();
+            SaveState(st);
+            PlayniteApi.Dialogs.ShowMessage("Removed the " + n + " tags and the links this add-on made. Your own tags and links were not touched.", "Where to play");
         }
 
         // ---------- Alerts ----------
@@ -461,6 +488,9 @@ namespace CloudAvailability
         {
             public DateTime? LastRun { get; set; }
             public Dictionary<string, List<string>> Seen { get; set; } = new Dictionary<string, List<string>>();
+            public HashSet<string> OurTags { get; set; } = new HashSet<string>();   // tag names this add-on made
+            public HashSet<string> OurLinks { get; set; } = new HashSet<string>();  // link names this add-on made
+            public bool Seeded { get; set; }
         }
 
         private State LoadState()

@@ -99,9 +99,12 @@ static class Check
         Ok(Alerts.Arrived(now, null, true).Count == 0, "first run is only a baseline");
         var today = new DateTime(2026, 12, 17);
         Ok(CloudAvailabilityPlugin.SafeUrl("https://play.geforcenow.com/games?game-id=1") != null
-           && new[] { "file:///C:/Windows/System32/calc.exe", @"C:\Windows\System32\calc.exe", "javascript:alert(1)", "http://example.com/",
-                      "https://user:pw@example.com/", "ms-settings:", "", null }.All(u => CloudAvailabilityPlugin.SafeUrl(u) == null),
-           "links: only plain https reaches the browser (no files, programs, http or passwords)");
+           && new[] { "https://www.xbox.com/play/games/9NBLGGH4R315", "https://luna.amazon.co.uk/game/x", "https://luna.amazon.com.be/game/x", "https://www.sorastream.com/en-US/games/1" }
+                  .All(u => CloudAvailabilityPlugin.SafeUrl(u) != null)
+           && new[] { "file:///C:/Windows/System32/calc.exe", @"C:\Windows\System32\calc.exe", "javascript:alert(1)", "http://www.xbox.com/",
+                      "https://user:pw@www.xbox.com/", "ms-settings:", "", null, "https://evil.example/xbox.com", "https://xbox.com.evil.net/",
+                      "https://notxbox.com/", "https://luna.amazon.evil.com/", "https://www.xbox.com:8443/" }.All(u => CloudAvailabilityPlugin.SafeUrl(u) == null),
+           "links: only https to the services' own sites (no files, programs, other sites, http, passwords or odd ports)");
 
         var tags = CloudAvailabilityPlugin.TagNames(new List<Offer> {
             new Offer { Service = "gfn", Label = "GeForce Now", Own = true, LastDay = "2026-12-20" }, new Offer { Service = "xbox", Label = "Xbox Cloud Gaming", LastDay = "2026-12-20" },

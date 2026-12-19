@@ -40,7 +40,6 @@ namespace CloudAvailability
         // --- What the plugin changes ---
         public bool AddTags { get; set; } = true;
         public string TagPrefix { get; set; } = "Play: ";
-        public string ManagedTagPrefix { get; set; }            // the prefix our tags were made with (null = none yet): cleaned up when it changes
         public bool AddLinks { get; set; } = true;
         public bool SkipCatalogueGames { get; set; } = true;    // games added by our PS Plus / Game Pass / Luna plugins (this plugin's own always are)
         public List<string> UntaggedSources { get; set; } = new List<string>();  // Playnite libraries that get no tags or links
@@ -299,8 +298,6 @@ namespace CloudAvailability
             if (!Countries.Any(kv => kv.Key == Country)) errors.Add("Pick your country.");
             if (!string.IsNullOrWhiteSpace(Settings.CloudIndexPath) && !File.Exists(Settings.CloudIndexPath))
                 errors.Add("Cloud index file not found. Clear the path to use the online copy.");
-            var prefix = (Settings.TagPrefix ?? "").Trim();
-            if (prefix.Length > 0 && prefix.Length < 3) errors.Add("Tag prefix: use at least 3 characters (every tag starting with it is managed by this add-on).");
             if (Settings.UpdateHours < 1 || Settings.UpdateHours > 168) errors.Add("Update interval must be 1–168 hours.");
             foreach (var u in new[] { Settings.SubsApiUrl, Settings.LunaApiUrl, Settings.CloudApiUrl })
                 if (!(u ?? "").StartsWith("https://")) errors.Add("API URLs must start with https://");

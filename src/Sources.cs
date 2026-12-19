@@ -120,7 +120,7 @@ namespace CloudAvailability
             {
                 ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
                 var handler = new HttpClientHandler { AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate };
-                using (var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(40) })
+                using (var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(40), MaxResponseContentBufferSize = 64 * 1024 * 1024 })  // largest today: igdb.json, ~8 MB
                 {
                     http.DefaultRequestHeaders.UserAgent.ParseAdd("CloudAvailabilityPlaynite/0.1");
                     var req = new HttpRequestMessage(postJson == null ? HttpMethod.Get : HttpMethod.Post, url);
@@ -263,7 +263,8 @@ namespace CloudAvailability
                     if (!confirmed && !s.IncludeUnconfirmed) continue;
                     cat.Add(g.title, g.steam, new Offer
                     {
-                        Service = kv.Key, Label = Service.All.FirstOrDefault(x => x.Code == kv.Key)?.Name ?? (names.TryGetValue(kv.Key, out var n) ? n : kv.Key),
+                        Service = kv.Key,  // stream-your-own keeps Cloud Dosage's name ("Xbox Cloud"), apart from the subscription tag ("Xbox Cloud Gaming")
+                        Label = (Stores.Byo(kv.Key) ? null : Service.All.FirstOrDefault(x => x.Code == kv.Key)?.Name) ?? (names.TryGetValue(kv.Key, out var n) ? n : kv.Key),
                         Url = confirmed ? kv.Value : null, Cloud = true, Confirmed = confirmed,
                         // Xbox / PlayStation entries left after our catalogue data replaced theirs are "stream a game you own"
                         Own = Stores.Byo(kv.Key),
