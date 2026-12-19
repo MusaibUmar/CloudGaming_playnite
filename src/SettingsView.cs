@@ -56,7 +56,6 @@ namespace CloudAvailability
             Header("Notifications");
             Check("Quiet", "Quiet: never show notifications");
             Note("When not quiet, only services with \"Alerts\" ticked above notify you.");
-            Check("Settings.NotifyArrivals", "When one of your games starts streaming with your copy somewhere");
 
             Header("Advanced");
             Label("Check for changes every this many hours (1–168):");

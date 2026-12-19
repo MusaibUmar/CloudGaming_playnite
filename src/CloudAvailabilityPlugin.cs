@@ -525,7 +525,7 @@ namespace CloudAvailability
                 seen[r.Key] = keys;
             }
             state.Seen = seen;
-            if (S.NotifyArrivals && arrived.Count > 0) Post("CloudAvailability_arrived", "ALL Cloud Gaming: " + arrived.Count + " new", arrived);
+            if (arrived.Count > 0) Post("CloudAvailability_arrived", "ALL Cloud Gaming: " + arrived.Count + " new", arrived);
             report.NewThisRun = arrived;
         }
 

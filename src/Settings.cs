@@ -45,7 +45,6 @@ namespace CloudAvailability
 
         // --- Alerts: quiet means no notifications at all, not even errors ---
         public bool Quiet { get; set; } = true;
-        public bool NotifyArrivals { get; set; } = true;
 
         public bool ShowStatsPage { get; set; } = true;         // the "Cloud Games Statistics" sidebar page
 
