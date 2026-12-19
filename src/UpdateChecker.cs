@@ -43,7 +43,7 @@ namespace CloudAvailability
             Task.Run(() =>
             {
                 try { Check(); }
-                catch (Exception e) { logger.Warn(e, "Where to Play: update check failed"); } // never bother the user
+                catch (Exception e) { logger.Warn(e, "ALL Cloud Gaming: update check failed"); } // never bother the user
             });
         }
 
@@ -80,7 +80,7 @@ namespace CloudAvailability
                 ? parsed.AbsoluteUri : ReleasesPage + "latest";
 
             playnite.Notifications.Add(new NotificationMessage(NotificationId,
-                $"Where to Play (Cloud Gaming) {latest} is available (you have {installed}). Click to download it, then drag the .pext onto Playnite.",
+                $"ALL Cloud Gaming {latest} is available (you have {installed}). Click to download it, then drag the .pext onto Playnite.",
                 NotificationType.Info, () => Process.Start(url)));
         }
 

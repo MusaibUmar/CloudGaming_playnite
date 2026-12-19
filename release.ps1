@@ -39,7 +39,7 @@ To check your download wasn't altered, in PowerShell:
 ``````
 It must match the value above (also in the attached ``.sha256`` file).
 "@
-gh release create $tag $pext.FullName $shaFile -R $repo --target main --title "Where to Play (Cloud Gaming) $version" --notes $notes
+gh release create $tag $pext.FullName $shaFile -R $repo --target main --title "ALL Cloud Gaming $version" --notes $notes
 if ($LASTEXITCODE -ne 0) { Stop-Release "gh release create failed" }
 
 # What users download must be byte for byte what was built and tested.

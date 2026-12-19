@@ -72,7 +72,7 @@ namespace CloudAvailability
         public void ShowSetup()
         {
             var w = PlayniteApi.Dialogs.CreateWindow(new WindowCreationOptions { ShowCloseButton = true, ShowMinimizeButton = false });
-            w.Title = "Where to Play: setup";
+            w.Title = "ALL Cloud Gaming: setup";
             w.Width = 720; w.Height = 820;
             w.WindowStartupLocation = WindowStartupLocation.CenterOwner;
             w.Owner = PlayniteApi.Dialogs.GetCurrentAppWindow();
@@ -81,7 +81,7 @@ namespace CloudAvailability
             var saved = false;
             save.Click += (_, __) =>
             {
-                if (!settings.VerifySettings(out var errors)) { PlayniteApi.Dialogs.ShowErrorMessage(string.Join("\n", errors), "Where to Play"); return; }
+                if (!settings.VerifySettings(out var errors)) { PlayniteApi.Dialogs.ShowErrorMessage(string.Join("\n", errors), "ALL Cloud Gaming"); return; }
                 saved = true; w.Close();
             };
             var dock = new DockPanel();

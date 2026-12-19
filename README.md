@@ -1,4 +1,4 @@
-# Where to Play (Cloud Gaming) — Playnite add-on
+# ALL Cloud Gaming — Playnite add-on
 
 ![Cloud gaming statistics](docs/stats.png)
 

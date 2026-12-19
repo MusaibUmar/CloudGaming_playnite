@@ -31,7 +31,7 @@ namespace CloudAvailability
         // First start: country, services, notifications. Everything else keeps its default.
         private void Setup()
         {
-            Title("Welcome to Where to Play");
+            Title("Welcome to ALL Cloud Gaming");
             Note("Tell it what you use. Your subscriptions' cloud games go in a Cloud Gaming library, and your own games get tagged with the services that stream your copy. You can change all of this later in the add-on's settings.");
             CountrySection("1  Your country");
             ServicesSection("2  Your services");
