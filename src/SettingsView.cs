@@ -51,7 +51,6 @@ namespace CloudAvailability
             Text("Settings.TagPrefix", 200);
             Check("Settings.AddLinks", "Add play links to your games (in your service order)");
             LibrariesSection();
-            Check("Settings.SkipCatalogueGames", "Skip games added by the PS Plus, Game Pass and Luna catalogue plugins");
             Check("Settings.ShowStatsPage", "Show the \"Cloud Games Statistics\" page in the sidebar (restart Playnite to apply)");
 
             Header("Notifications");
@@ -60,8 +59,6 @@ namespace CloudAvailability
             Check("Settings.NotifyArrivals", "When one of your games starts streaming with your copy somewhere");
 
             Header("Advanced");
-            Label("Leave out cloud games with these genres or themes (comma-separated, e.g. RPG, Horror, Sport):");
-            Text("Settings.ExcludeGenres");
             Label("Check for changes every this many hours (1–168):");
             Text("Settings.UpdateHours", 60);
             Check("Settings.CheckForUpdates", "Tell me when a new version of this add-on is available (not in quiet mode)");
@@ -159,9 +156,8 @@ namespace CloudAvailability
             on.SetBinding(ToggleButton.IsCheckedProperty, new Binding("On") { Mode = BindingMode.TwoWay });
             on.SetBinding(IsEnabledProperty, new Binding("Available"));
             var info = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Opacity = 0.65, TextTrimming = TextTrimming.CharacterEllipsis };
-            info.Inlines.Add(new Run(c.Kind));
             var note = new Run();
-            note.SetBinding(Run.TextProperty, new Binding("Note") { StringFormat = "   {0}", Mode = BindingMode.OneWay });
+            note.SetBinding(Run.TextProperty, new Binding("Note") { Mode = BindingMode.OneWay });
             info.Inlines.Add(note);
             on.SetResourceReference(ForegroundProperty, "TextBrush");
             var alerts = new CheckBox { Content = "Alerts", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 4, 0), ToolTip = "Notify me about this service (when not in quiet mode)" };

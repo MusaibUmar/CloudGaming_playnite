@@ -98,11 +98,6 @@ static class Check
         Ok(lib.Keys.OrderBy(k => k).SequenceEqual(new[] { "cloud:avowed", "cloud:fable", "cloud:legoparty" }), "cloud library: subscription games only, services that are off left out: " + string.Join(", ", lib.Keys));
         Ok(lib["cloud:avowed"].Select(o => o.Service).SequenceEqual(new[] { "luna", "xbox" }), "one game for both services, the user's order first");
         Ok(lib["cloud:fable"].Single().ArrivesOn != null && lib["cloud:legoparty"].Single().ArrivesOn == null, "coming only until it streams");
-        cat3.SetIgdb("Avowed", "1"); cat3.SetIgdb("Fable", "2");
-        cat3.Details["1"] = new IgdbGame { genres = new List<string> { "Role-playing (RPG)" }, themes = new List<string> { "Fantasy" } };
-        cat3.Details["2"] = new IgdbGame { genres = new List<string> { "Adventure" }, themes = new List<string> { "Horror" } };
-        var noRpg = CloudAvailabilityPlugin.CloudLibrary(cat3, new CloudSettings { HiddenServices = new List<string> { "blacknut" }, ExcludeGenres = " rpg , horror" });
-        Ok(noRpg.Keys.SequenceEqual(new[] { "cloud:legoparty" }), "genre filter: 'rpg' and 'horror' match IGDB genres and themes; games without details stay");
 
         var now = new List<Offer> { new Offer { Service = "gfn", Own = true }, new Offer { Service = "boosteroid", Own = true } };
         Ok(Alerts.Arrived(now, new[] { "gfn" }, false).Single().Service == "boosteroid", "arrival found");

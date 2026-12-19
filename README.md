@@ -23,9 +23,8 @@ What it does in Playnite:
 - **Links** `▶ Play on GeForce Now` … on the game page and in the right-click menu → *Where to play*.
 - **Alerts** (Playnite notifications, off by default): one of your games starts streaming with your copy somewhere.
 - **Cloud Games Statistics** (sidebar, ☁): how many of the games you own each cloud service streams *with your copy* (top 3 first), and per library; tick libraries to see their numbers alone. Xbox / PlayStation / Nintendo Cloud count only copies from that console's store; GeForce Now and Boosteroid use their own games lists for which stores each game supports.
-- **Genre filter** (settings → Advanced): leave out cloud games with genres or themes you don't want, e.g. `RPG, Horror`, for all services at once.
 - A game that leaves every service is removed from the library, unless you've played it: then it stays, tagged `Play: Not streaming any more`.
-- If you use our Game Pass, PS Plus or Luna catalogue plugin, turn that service off here, or the games show twice. Games those plugins add are skipped for tags by default.
+- If you use our Game Pass, PS Plus or Luna catalogue plugin, turn that service off here, or the games show twice. Games those plugins add never get tags or links.
 
 ## Matching
 Steam games match Cloud Dosage by Steam app id (exact). Everything else matches by normalised title: case, accents, ™/®, bracketed bits and edition/platform suffixes ("Deluxe Edition", "PS4 & PS5", "(Windows Version)") are ignored; "Remastered", sequels and numbers are not. See `src/Matcher.cs`.

@@ -77,7 +77,6 @@ namespace CloudAvailability
             var lib = r.Owned(chosen);
             var mine = lib.Count(g => g.Cloud.Any(g.Streams));
             var services = Report.WithYourCopy(lib);
-            root.Children.Add(Band(hidden.Count == 0 ? "Your library" : "Your library: " + string.Join(", ", libs.Select(kv => kv.Key).Where(n => !hidden.Contains(n)).DefaultIfEmpty("no libraries picked"))));
 
             var cols = new WrapPanel();
             var overview = Column("Overview");
@@ -112,12 +111,6 @@ namespace CloudAvailability
                 root.Children.Add(new TextBlock { Text = "Couldn't update: " + string.Join("; ", r.Errors) + ". " + Report.Unchanged, Foreground = Brushes.OrangeRed, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) });
         }
 
-        private static Border Band(string text) => new Border
-        {
-            Background = new LinearGradientBrush(Color.FromRgb(0x2A, 0x5F, 0x9E), Color.FromArgb(0x40, 0x2A, 0x5F, 0x9E), 0),
-            Padding = new Thickness(14, 5, 14, 5), Margin = new Thickness(0, 0, 0, 12),
-            Child = new TextBlock { Text = text, FontSize = 15, Foreground = Brushes.White },
-        };
 
         private static StackPanel Column(string title)
         {

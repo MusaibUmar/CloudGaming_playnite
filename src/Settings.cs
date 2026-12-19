@@ -41,7 +41,6 @@ namespace CloudAvailability
         public bool AddTags { get; set; } = true;
         public string TagPrefix { get; set; } = "Play: ";
         public bool AddLinks { get; set; } = true;
-        public bool SkipCatalogueGames { get; set; } = true;    // games added by our PS Plus / Game Pass / Luna plugins (this plugin's own always are)
         public List<string> UntaggedSources { get; set; } = new List<string>();  // Playnite libraries that get no tags or links
 
         // --- Alerts: quiet means no notifications at all, not even errors ---
@@ -58,15 +57,6 @@ namespace CloudAvailability
         public string SubsApiUrl { get; set; } = "https://brainlesswarrior.lunaplaynite.workers.dev";
         public string LunaApiUrl { get; set; } = "https://luna-api.lunaplaynite.workers.dev";
         public string CloudApiUrl { get; set; } = "https://cloudgaming.lunaplaynite.workers.dev";
-
-        // Global filter for the cloud games library: genres or themes (IGDB's), comma-separated; "rpg" matches "Role-playing (RPG)".
-        public string ExcludeGenres { get; set; } = "";
-        public bool Excludes(IgdbGame d)
-        {
-            var terms = (ExcludeGenres ?? "").Split(',').Select(t => t.Trim()).Where(t => t.Length > 0).ToList();
-            return d != null && terms.Count > 0 && (d.genres ?? new List<string>()).Concat(d.themes ?? new List<string>())
-                .Any(g => terms.Any(t => g.IndexOf(t, StringComparison.OrdinalIgnoreCase) >= 0));
-        }
 
 
         public static string HomeCountry()
@@ -92,22 +82,22 @@ namespace CloudAvailability
 
     public class Service
     {
-        public string Code, Name, Blurb;
+        public string Code, Name;
         public bool Cloud;
         public bool Own;   // bring your own game: you must own a copy on a store it accepts
         // Codes are Cloud Dosage's for cloud services. Luna's catalogue comes from our own API.
         public static readonly List<Service> All = new List<Service>
         {
-            new Service { Code = "xbox", Name = "Xbox Cloud Gaming", Cloud = true, Blurb = "cloud games of your plan; also your Xbox copies" },
-            new Service { Code = "playstation", Name = "PlayStation Plus Premium", Cloud = true, Blurb = "the only PS Plus plan that streams; also PS5 games you own" },
-            new Service { Code = "luna", Name = "Amazon Luna", Cloud = true, Blurb = "the games of your plan" },
-            new Service { Code = "blacknut", Name = "Blacknut (Standard)", Cloud = true, Blurb = "its Standard plan; Pass add-ons (Ubisoft+, SNK, Focus) not covered" },
-            new Service { Code = "antstream", Name = "Antstream Arcade", Cloud = true, Blurb = "retro catalogue, one subscription" },
-            new Service { Code = "jio", Name = "JioGames Cloud", Cloud = true, Blurb = "its own catalogue, India" },
-            new Service { Code = "sora", Name = "Sora Stream", Cloud = true, Blurb = "Europe; Pro also streams some of your Steam, Epic, Battle.net games" },
-            new Service { Code = "gfn", Name = "GeForce Now", Cloud = true, Own = true, Blurb = "games you own on Steam, Epic, Ubisoft, EA, GOG, Xbox PC, Battle.net" },
-            new Service { Code = "boosteroid", Name = "Boosteroid", Cloud = true, Own = true, Blurb = "games you own on Steam, Epic, Xbox PC, Battle.net, Rockstar" },
-            new Service { Code = "nintendo", Name = "Nintendo Cloud", Cloud = true, Own = true, Blurb = "buy a game's cloud version on the eShop" },
+            new Service { Code = "xbox", Name = "Xbox Cloud Gaming", Cloud = true },
+            new Service { Code = "playstation", Name = "PlayStation Plus Premium", Cloud = true },
+            new Service { Code = "luna", Name = "Amazon Luna", Cloud = true },
+            new Service { Code = "blacknut", Name = "Blacknut (Standard)", Cloud = true },
+            new Service { Code = "antstream", Name = "Antstream Arcade", Cloud = true },
+            new Service { Code = "jio", Name = "JioGames Cloud", Cloud = true },
+            new Service { Code = "sora", Name = "Sora Stream", Cloud = true },
+            new Service { Code = "gfn", Name = "GeForce Now", Cloud = true, Own = true },
+            new Service { Code = "boosteroid", Name = "Boosteroid", Cloud = true, Own = true },
+            new Service { Code = "nintendo", Name = "Nintendo Cloud", Cloud = true, Own = true },
         };
     }
 
@@ -118,7 +108,6 @@ namespace CloudAvailability
         public Service Service { get; }
         public ServiceChoice(CloudSettingsViewModel vm, Service s) { this.vm = vm; Service = s; }
         public string Name => Service.Name;
-        public string Kind => Service.Blurb;
 
         public bool On
         {

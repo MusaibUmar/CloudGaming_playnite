@@ -200,7 +200,7 @@ namespace CloudAvailability
             var report = new Report { Errors = sources.Errors, CloudSource = sources.CloudSource, CatalogTitles = cat.Count };
             var db = PlayniteApi.Database;
 
-            var games = db.Games.Where(g => g.PluginId != Id && !(S.SkipCatalogueGames && OurCatalogues.Contains(g.PluginId))).ToList();
+            var games = db.Games.Where(g => g.PluginId != Id && !OurCatalogues.Contains(g.PluginId)).ToList();
             // Stores you own each title on, across duplicate copies (a Steam copy and a PlayStation copy of one game).
             var owned = new Dictionary<string, HashSet<string>>();
             string StoreOf(Game g) => g.PluginId == SteamLibrary ? "steam" : Stores.Of(g.Source?.Name, g.GameId);
@@ -266,11 +266,10 @@ namespace CloudAvailability
         }
 
         // The cloud games library: one game per title across subscription services (not stream-your-own), the user's order first.
-        // A coming offer counts only while no service streams the game yet. The genre filter leaves games out like a service turned off.
+        // A coming offer counts only while no service streams the game yet.
         public static Dictionary<string, List<Offer>> CloudLibrary(Catalog cat, CloudSettings s) =>
             cat.Offers.Where(o => o.Cloud && !o.Own && o.Title != null && s.IsOn(o.Service))
                 .GroupBy(o => "cloud:" + Titles.Norm(o.Title))
-                .Where(g => !s.Excludes(cat.DetailsFor(g.First().Title)))
                 .ToDictionary(g => g.Key, g => (g.Any(o => o.ArrivesOn == null) ? g.Where(o => o.ArrivesOn == null) : g).OrderBy(o => s.Rank(o.Service)).ToList());
 
         // IGDB's summary as Playnite's HTML description, with the credit IGDB's terms ask for.
