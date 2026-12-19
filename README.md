@@ -43,7 +43,9 @@ Install by dragging `dist\*.pext` onto Playnite.
 ## Before publishing
 1. Cloud Dosage data: our daily copy is live and Cloud Dosage agreed to us re-serving it (Dec 2026), as long as we link back. The settings page and the Credits section below link to clouddosage.com. Keep both.
 2. IGDB: free use is for non-commercial projects, and the add-on credits IGDB.com on the settings page and below. Keep both.
-3. Releases: the add-on checks this repo's latest GitHub release once a day and tells the user when a newer version exists. To release, raise `Version` in `extension.yaml`, build, and publish a GitHub release tagged `v<version>` with the `.pext` attached.
+3. Releases: the add-on checks this repo's latest GitHub release once a day and tells the user when a newer version exists. To release, raise `Version` in `extension.yaml`, commit and push, then run `powershell -ExecutionPolicy Bypass -File .\release.ps1`. It builds and tests, publishes the `.pext` with its `.sha256` and the checksum in the notes, and checks the uploaded file.
+
+   **Checking a download:** `(Get-FileHash .\<file>.pext -Algorithm SHA256).Hash` must match the SHA-256 in the release notes.
 
 ## Credits
 
