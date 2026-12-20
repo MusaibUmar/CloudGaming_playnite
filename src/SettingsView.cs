@@ -32,35 +32,32 @@ namespace CloudAvailability
         private void Setup()
         {
             Title("Welcome to ALL Cloud Gaming");
-            Note("Tell it what you use. Your subscriptions' cloud games go in an All Cloud Games library, and your own games get tagged with the services that stream your copy. You can change all of this later in the add-on's settings.");
-            CountrySection("1  Your country");
-            ServicesSection("2  Your services");
-            Header("3  Notifications");
-            Check("Quiet", "Quiet: never show notifications (recommended)");
-            Note("Untick to get alerts when one of your games starts streaming somewhere, for the services with \"Alerts\" ticked above.");
+            Note("Pick your country and services. You can change them later in settings.");
+            CountrySection("Country");
+            ServicesSection("Services");
+            Header("Notifications");
+            Check("Quiet", "Never show notifications");
         }
 
         private void Full()
         {
-            CountrySection("Your country", first: true);
-            ServicesSection("Your services");
+            CountrySection("Country", first: true);
+            ServicesSection("Services");
 
             Header("Your games");
-            Check("Settings.AddTags", "Tag games with the services that stream your copy (and the cloud games library with its services)");
-            Label("Tag prefix:");
-            Text("Settings.TagPrefix", 200);
-            Check("Settings.AddLinks", "Add play links to your games (in your service order)");
+            Check("Settings.AddTags", "Tag games with where they stream");
+            Inline("Tag prefix", "Settings.TagPrefix", 160);
+            Check("Settings.AddLinks", "Add play links");
             LibrariesSection();
-            Check("Settings.ShowStatsPage", "Show the \"Cloud Games Statistics\" page in the sidebar (restart Playnite to apply)");
+            panel.Children.Add(new Border { Height = 10 });
+            Check("Settings.ShowStatsPage", "Statistics page in the sidebar (after a restart)");
 
             Header("Notifications");
-            Check("Quiet", "Quiet: never show notifications");
-            Note("When not quiet, only services with \"Alerts\" ticked above notify you.");
+            Check("Quiet", "Never show notifications");
 
             Header("Advanced");
-            Label("Check for changes every this many hours (1–168):");
-            Text("Settings.UpdateHours", 60);
-            Check("Settings.CheckForUpdates", "Tell me when a new version of this add-on is available (not in quiet mode)");
+            Inline("Check every", "Settings.UpdateHours", 50, "hours");
+            Check("Settings.CheckForUpdates", "Tell me about new versions");
             // Cloud Dosage's and IGDB's terms: apps showing their data credit and link to them.
             var credit = new TextBlock { Margin = new Thickness(0, 12, 0, 0), Opacity = 0.7 };
             System.Windows.Documents.Hyperlink Link(string text, string url)
@@ -94,12 +91,12 @@ namespace CloudAvailability
         private void ServicesSection(string title)
         {
             Header(title);
-            Note("Tick what you use. Drag ⠿ to put your favourites on top: links and tags follow this order. Greyed out = not available in your country.");
+            Note("Drag ⠿ to reorder. Links and tags follow this order.");
             var included = new StackPanel();
             var own = new StackPanel();
-            SubHeader("Play without owning the game", "Their cloud games go in your library as \"All Cloud Games\". If you use our Game Pass, PS Plus or Luna plugin, turn that service off here.");
+            SubHeader("Included in your plan", "Using our Game Pass, PS Plus or Luna plugin? Turn that service off here.");
             panel.Children.Add(included);
-            SubHeader("Bring your own game", "Streams games you own on a store it supports. A PlayStation or Switch copy doesn't count for PC services.");
+            SubHeader("Bring your own game", null);
             panel.Children.Add(own);
             DataContextChanged += (_, __) => { lists = new[] { included, own }; FillServices(); };
         }
@@ -118,13 +115,14 @@ namespace CloudAvailability
         private void SubHeader(string text, string note)
         {
             panel.Children.Add(new TextBlock { Text = text, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 0) });
-            panel.Children.Add(new TextBlock { Text = note, Opacity = 0.65, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) });
+            if (note != null) panel.Children.Add(new TextBlock { Text = note, Opacity = 0.65, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) });
+            else ((TextBlock)panel.Children[panel.Children.Count - 1]).Margin = new Thickness(0, 10, 0, 6);
         }
 
         // Libraries whose games get no tags or links (e.g. emulated games, or a store you don't care about).
         private void LibrariesSection()
         {
-            Label("Tag games from these libraries:");
+            Label("Libraries");
             var wrap = new WrapPanel();
             panel.Children.Add(wrap);
             DataContextChanged += (_, __) =>
@@ -159,7 +157,7 @@ namespace CloudAvailability
             note.SetBinding(Run.TextProperty, new Binding("Note") { Mode = BindingMode.OneWay });
             info.Inlines.Add(note);
             on.SetResourceReference(ForegroundProperty, "TextBrush");
-            var alerts = new CheckBox { Content = "Alerts", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 4, 0), ToolTip = "Notify me about this service (when not in quiet mode)" };
+            var alerts = new CheckBox { Content = "Alerts", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 4, 0), ToolTip = "Notify me about this service" };
             alerts.SetBinding(ToggleButton.IsCheckedProperty, new Binding("Alerts") { Mode = BindingMode.TwoWay });
             alerts.SetBinding(IsEnabledProperty, new Binding("CanAlert"));
             alerts.SetResourceReference(ForegroundProperty, "TextBrush");
@@ -226,11 +224,16 @@ namespace CloudAvailability
             panel.Children.Add(c);
         }
 
-        private void Text(string path, double width = 520)
+        // label [box] suffix, on one line
+        private void Inline(string label, string path, double width, string suffix = null)
         {
-            var t = new TextBox { Width = width, HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(4, 2, 4, 2) };
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
+            row.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
+            var t = new TextBox { Width = width, Padding = new Thickness(4, 2, 4, 2) };
             t.SetBinding(TextBox.TextProperty, new Binding(path) { Mode = BindingMode.TwoWay, UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged });
-            panel.Children.Add(t);
+            row.Children.Add(t);
+            if (suffix != null) row.Children.Add(new TextBlock { Text = suffix, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) });
+            panel.Children.Add(row);
         }
     }
 }

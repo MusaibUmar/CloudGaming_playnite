@@ -129,7 +129,7 @@ namespace CloudAvailability
             const string section = "@ALL Cloud Gaming";
             yield return new MainMenuItem { MenuSection = section, Description = "Update now", Action = _ => UpdateWithProgress() };
             yield return new MainMenuItem { MenuSection = section, Description = "Remove this plugin's tags and links", Action = _ => RemoveAll() };
-            yield return new MainMenuItem { MenuSection = section, Description = "Setup: pick your services", Action = _ => ShowSetup() };
+            yield return new MainMenuItem { MenuSection = section, Description = "Setup", Action = _ => ShowSetup() };
             yield return new MainMenuItem { MenuSection = section, Description = "Settings", Action = _ => PlayniteApi.MainView.OpenPluginSettings(Id) };
         }
 
@@ -634,7 +634,7 @@ namespace CloudAvailability
             .OrderByDescending(t => t.Item2).ThenByDescending(t => t.Item3).ThenBy(t => t.Item1).ToList();
 
 
-        public const string Unchanged = "So nothing in your library or tags was changed this time; it tries again at the next update.";
+        public const string Unchanged = "Nothing was changed; it tries again next time.";
 
         public string Summary()
         {

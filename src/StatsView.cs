@@ -4,14 +4,19 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Input;
 using System.Windows.Media;
 
 namespace CloudAvailability
 {
-    // Sidebar screen, laid out like Playnite's Statistics: how many of the games you own each cloud service can stream.
+    // Sidebar screen: one headline number, then a bar per service and per library. Numbers carry the page; words stay out of the way.
     public class StatsView : UserControl
     {
-        private static readonly Brush Accent = new SolidColorBrush(Color.FromRgb(0x3D, 0x8E, 0xDB));
+        private static readonly Brush Accent = new SolidColorBrush(Color.FromRgb(0x33, 0x8C, 0xED));
+        private static readonly Brush Aqua = new SolidColorBrush(Color.FromRgb(0x00, 0xA8, 0x88));
+        private static readonly Brush Track = new SolidColorBrush(Color.FromArgb(0x26, 0x80, 0x80, 0x80));
+        private static readonly Brush Dim = new SolidColorBrush(Color.FromArgb(0xA0, 0x90, 0x90, 0x90));
+        private static readonly Brush Line = new SolidColorBrush(Color.FromArgb(0x50, 0x80, 0x80, 0x80));
         private readonly Func<Report> get;
         private readonly Action update;
         private readonly Func<string> error;
@@ -33,109 +38,109 @@ namespace CloudAvailability
         private void Fill()
         {
             var r = get();
-            var root = new StackPanel { Margin = new Thickness(20, 12, 20, 20) };
-            var head = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
-            head.Children.Add(new TextBlock { Text = "Cloud Games Statistics", FontSize = 22, VerticalAlignment = VerticalAlignment.Center });
+            var root = new StackPanel { Margin = new Thickness(32, 20, 32, 28), Width = 600, HorizontalAlignment = HorizontalAlignment.Left };
+            var head = new DockPanel { Margin = new Thickness(0, 0, 0, 18), LastChildFill = true };
             if (update != null)
             {
-                var b = new Button { Content = "Update now", Padding = new Thickness(14, 3, 14, 3), Margin = new Thickness(20, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-                b.Click += (_, __) => { update(); Fill(); };
+                var b = new TextBlock { Text = "⟳", FontSize = 20, Opacity = 0.6, Cursor = Cursors.Hand, ToolTip = "Update now", VerticalAlignment = VerticalAlignment.Center };
+                b.MouseEnter += (_, __) => b.Opacity = 1;
+                b.MouseLeave += (_, __) => b.Opacity = 0.6;
+                b.MouseLeftButtonUp += (_, __) => { update(); Fill(); };
+                DockPanel.SetDock(b, Dock.Right);
                 head.Children.Add(b);
             }
+            head.Children.Add(new TextBlock { Text = "Cloud Games Statistics", FontSize = 22, FontWeight = FontWeights.Light, VerticalAlignment = VerticalAlignment.Center });
             root.Children.Add(head);
             Content = new ScrollViewer { Content = root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
             if (r == null)
             {
                 var err = error?.Invoke();
-                root.Children.Add(new TextBlock { Text = err != null ? "The last check failed: " + err + ". Press Update now to try again."
-                    : "Checking your library… the numbers appear here by themselves in a moment.", TextWrapping = TextWrapping.Wrap });
+                root.Children.Add(Muted(err != null ? "Last check failed: " + err : "Checking your library…"));
                 wait.Start();
                 return;
             }
 
             var libs = r.Libraries();
             var hidden = hiddenList();
-            void Pick(Action change) { change(); save?.Invoke(); Fill(); }
-            var pick = new WrapPanel { Margin = new Thickness(0, 0, 0, 14) };
-            pick.Children.Add(new TextBlock { Text = "Libraries:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) });
+            var pick = new WrapPanel { Margin = new Thickness(0, 0, 0, 26) };
             foreach (var kv in libs)
             {
                 var name = kv.Key;
-                var c = new CheckBox { Content = $"{name} ({kv.Value})", IsChecked = !hidden.Contains(name), Margin = new Thickness(0, 4, 18, 4), VerticalContentAlignment = VerticalAlignment.Center };
-                c.SetResourceReference(ForegroundProperty, "TextBrush");
-                c.Click += (_, __) => Pick(() => { hidden.Remove(name); if (c.IsChecked != true) hidden.Add(name); });
-                pick.Children.Add(c);
-            }
-            foreach (var (label, every) in new[] { ("All", true), ("None", false) })
-            {
-                var b = new Button { Content = label, Padding = new Thickness(10, 1, 10, 1), Margin = new Thickness(0, 4, 8, 4) };
-                b.Click += (_, __) => Pick(() => { hidden.Clear(); if (!every) hidden.AddRange(libs.Select(kv => kv.Key)); });
-                pick.Children.Add(b);
+                pick.Children.Add(Chip(name, !hidden.Contains(name), () =>
+                {
+                    if (!hidden.Remove(name)) hidden.Add(name);
+                    save?.Invoke(); Fill();
+                }));
             }
             root.Children.Add(pick);
             Func<Row, bool> chosen = x => !hidden.Contains(x.From);
             var lib = r.Owned(chosen);
             var mine = lib.Count(g => g.Cloud.Any(g.Streams));
+
+            // Headline: 51 / 93, with one bar under it.
+            var hero = new TextBlock { Margin = new Thickness(0, 0, 0, 2) };
+            hero.Inlines.Add(new Run(mine.ToString()) { FontSize = 52, FontWeight = FontWeights.Light });
+            hero.Inlines.Add(new Run("  / " + lib.Count) { FontSize = 22, Foreground = Dim });
+            root.Children.Add(hero);
+            root.Children.Add(Muted("of your games stream with your copy"));
+            root.Children.Add(Bar(mine, lib.Count, Accent, 8, new Thickness(0, 10, 0, 34)));
+
             var services = Report.WithYourCopy(lib);
-
-            var cols = new WrapPanel();
-            var overview = Column("Overview");
-            Line(overview, "Games you own", lib.Count, -1);
-            Line(overview, "Stream with your copy", mine, lib.Count);
-            Line(overview, "Can't stream with your copy", lib.Count - mine, lib.Count);
-            cols.Children.Add(Wrap(overview, 260));
-
-            var top = Column("Games you can stream with your copy");
-            var rank = 1;
-            foreach (var kv in services.Take(3))
-            {
-                var p = new StackPanel { Margin = new Thickness(0, 4, 0, 8) };
-                p.Children.Add(new TextBlock { Text = $"{rank++}. {kv.Key}", FontSize = 16 });
-                p.Children.Add(new TextBlock { Text = $"{kv.Value} game{(kv.Value == 1 ? "" : "s")} · {Pct(kv.Value, lib.Count)}", Opacity = 0.75 });
-                var bar = new Grid { Height = 6, Margin = new Thickness(0, 3, 0, 0), Background = new SolidColorBrush(Color.FromArgb(0x30, 0x80, 0x80, 0x80)) };
-                bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(kv.Value, GridUnitType.Star) });
-                bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0, lib.Count - kv.Value), GridUnitType.Star) });
-                bar.Children.Add(new Border { Background = Accent, CornerRadius = new CornerRadius(3) });
-                p.Children.Add(bar);
-                top.Children.Add(p);
-            }
-            if (services.Count == 0) top.Children.Add(new TextBlock { Text = "None of your copies stream on the services you picked.", TextWrapping = TextWrapping.Wrap, Opacity = 0.75 });
-            cols.Children.Add(Wrap(top, 300));
-
-            var byLib = Column("Games from libraries that can stream");
-            foreach (var t in r.ByLibrary(chosen)) Line(byLib, t.Item1, t.Item2, t.Item3);
-            cols.Children.Add(Wrap(byLib, 300));
-            root.Children.Add(cols);
+            if (services.Count > 0) Section(root, "Services", services.Select(kv => Tuple.Create(kv.Key, kv.Value, lib.Count)), Accent);
+            Section(root, "Libraries", r.ByLibrary(chosen), Aqua);
 
             if (r.Errors.Count > 0)
-                root.Children.Add(new TextBlock { Text = "Couldn't update: " + string.Join("; ", r.Errors) + ". " + Report.Unchanged, Foreground = Brushes.OrangeRed, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) });
+                root.Children.Add(new TextBlock { Text = "Couldn't update: " + string.Join("; ", r.Errors) + ". " + Report.Unchanged, Foreground = Brushes.OrangeRed, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) });
         }
 
-
-        private static StackPanel Column(string title)
+        // A small heading, then per row: name · n / of, and a thin bar.
+        private static void Section(StackPanel root, string title, IEnumerable<Tuple<string, int, int>> rows, Brush colour)
         {
-            var c = new StackPanel();
-            c.Children.Add(new Border { BorderThickness = new Thickness(0, 0, 0, 1), BorderBrush = new SolidColorBrush(Color.FromArgb(0x50, 0x80, 0x80, 0x80)), Margin = new Thickness(0, 0, 0, 8),
-                                        Child = new TextBlock { Text = title, FontSize = 15, Margin = new Thickness(0, 0, 0, 4) } });
+            root.Children.Add(new TextBlock { Text = title.ToUpperInvariant(), FontSize = 11, FontWeight = FontWeights.SemiBold, Opacity = 0.55, Margin = new Thickness(0, 0, 0, 10) });
+            foreach (var t in rows)
+            {
+                var g = new Grid();
+                g.ColumnDefinitions.Add(new ColumnDefinition());
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                g.Children.Add(new TextBlock { Text = t.Item1, FontSize = 14, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = t.Item1 });
+                var n = new TextBlock();
+                n.Inlines.Add(new Run(t.Item2.ToString()) { FontSize = 14 });
+                n.Inlines.Add(new Run(" / " + t.Item3) { Foreground = Dim });
+                Grid.SetColumn(n, 1); g.Children.Add(n);
+                root.Children.Add(g);
+                root.Children.Add(Bar(t.Item2, t.Item3, colour, 4, new Thickness(0, 5, 0, 14)));
+            }
+            root.Children.Add(new Border { Height = 20 });
+        }
+
+        private static Grid Bar(int n, int of, Brush colour, double height, Thickness margin)
+        {
+            var bar = new Grid { Height = height, Margin = margin };
+            bar.Children.Add(new Border { Background = Track, CornerRadius = new CornerRadius(height / 2) });
+            var fill = new Grid();
+            fill.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0, n), GridUnitType.Star) });
+            fill.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0, of - n), GridUnitType.Star) });
+            if (n > 0) fill.Children.Add(new Border { Background = colour, CornerRadius = new CornerRadius(height / 2) });
+            bar.Children.Add(fill);
+            return bar;
+        }
+
+        // A rounded toggle: filled when the library counts, outlined when left out.
+        private static Border Chip(string text, bool on, Action toggle)
+        {
+            var c = new Border
+            {
+                CornerRadius = new CornerRadius(14), Padding = new Thickness(12, 4, 12, 5), Margin = new Thickness(0, 0, 8, 8),
+                BorderThickness = new Thickness(1), BorderBrush = on ? Accent : Line, Background = on ? Accent : Brushes.Transparent,
+                Cursor = Cursors.Hand, ToolTip = on ? "Leave out" : "Count",
+            };
+            var t = new TextBlock { Text = text, Opacity = on ? 1 : 0.6 };
+            if (on) t.Foreground = Brushes.White;
+            c.Child = t;
+            c.MouseLeftButtonUp += (_, __) => toggle();
             return c;
         }
 
-        private static Border Wrap(StackPanel col, double width) => new Border { Width = width, Margin = new Thickness(0, 0, 28, 16), Child = col };
-
-        // name   count   pct (pct left out when of < 0)
-        private static void Line(StackPanel col, string name, int count, int of)
-        {
-            var g = new Grid { Margin = new Thickness(6, 2, 0, 2) };
-            g.ColumnDefinitions.Add(new ColumnDefinition());
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(48) });
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(48) });
-            g.Children.Add(new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = name });
-            var n = new TextBlock { Text = count.ToString(), TextAlignment = TextAlignment.Right };
-            Grid.SetColumn(n, 1); g.Children.Add(n);
-            if (of >= 0) { var p = new TextBlock { Text = Pct(count, of), TextAlignment = TextAlignment.Right, Opacity = 0.75 }; Grid.SetColumn(p, 2); g.Children.Add(p); }
-            col.Children.Add(g);
-        }
-
-        private static string Pct(int n, int of) => of <= 0 ? "0%" : Math.Round(100.0 * n / of) + "%";
+        private static TextBlock Muted(string text) => new TextBlock { Text = text, Opacity = 0.6, TextWrapping = TextWrapping.Wrap };
     }
 }
