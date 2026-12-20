@@ -25,15 +25,16 @@ static class Render
         };
         Sources.JsonOverride = (t, ty) => Newtonsoft.Json.JsonConvert.DeserializeObject(t, ty);
         var src = new Sources(Path.Combine(Path.GetTempPath(), "cloudavail_tests", "data"));
-        var cat = src.Build(new CloudSettings { GamePassCountry = "GB", PsPlusCountry = "GB", LunaRegion = "GB" });
-        var rep = new Report { CloudSource = src.CloudSource, Errors = src.Errors };
+        var gb = new CloudSettings { GamePassCountry = "GB", PsPlusCountry = "GB", LunaRegion = "GB" };
+        var cat = src.Build(gb);
+        var rep = new Report { CloudSource = src.CloudSource, Errors = src.Errors, Included = Report.Plan(CloudAvailabilityPlugin.CloudLibrary(cat, gb)) };
         foreach (var t in new[] { "DREDGE", "Hollow Knight", "Fortnite", "The Alters" })
             rep.Rows.Add(new Func<Row, Row>(r => { r.Store = "steam"; return r; })(Row.Make(t, t, "Steam", null, cat.Find(t, null), new HashSet<string> { "steam" })));
         rep.Rows.Add(Row.Make("mhw", "Monster Hunter Wilds", "PlayStation", null, cat.Find("Monster Hunter Wilds", null), new HashSet<string> { "playstation" }));
         rep.Rows[rep.Rows.Count - 1].Store = "playstation";
         foreach (var t in new[] { "Cyberpunk 2077", "Hollow Knight" })
             rep.Rows.Add(new Func<Row, Row>(r => { r.Store = "gog"; return r; })(Row.Make("gog" + t, t, "GOG", null, cat.Find(t, null), new HashSet<string> { "gog" })));
-        Save(new StatsView(() => rep, () => { }), 1300, 700, Path.Combine(a[0], "stats.png"), dark: true);
+        Save(new StatsView(() => rep, () => { }), 700, 3600, Path.Combine(a[0], "stats.png"), dark: true);
 
         // Dark theme, like Playnite's default: the theme's TextBrush must reach every text.
         var vm = new CloudSettingsViewModel(null);

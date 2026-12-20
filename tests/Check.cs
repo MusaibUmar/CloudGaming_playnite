@@ -28,6 +28,13 @@ static class Check
 
     static void Units()
     {
+        var tiles = StatsView.Squarify(new List<double> { 50, 30, 15, 5 }, new System.Windows.Rect(0, 0, 600, 300));
+        Ok(tiles.Count == 4 && Math.Abs(tiles.Sum(t => t.Width * t.Height) - 600 * 300) < 1 && tiles.All(t => t.Right <= 600.01 && t.Bottom <= 300.01)
+            && Math.Abs(tiles[0].Width * tiles[0].Height - 0.5 * 600 * 300) < 1, "treemap tiles fill the area, sized by value");
+        var mix = new Report { Included = new List<Tuple<string, List<string>>> { Tuple.Create("DREDGE", new List<string> { "Xbox Cloud Gaming" }), Tuple.Create("Tetris", new List<string> { "Blacknut" }) } };
+        mix.Rows.Add(new Row { Key = "a", Title = "Dredge", From = "Steam" });
+        var every = mix.Everything();
+        Ok(every.Count == 2 && every.Single(g => g.Mine).Plan.Contains("Xbox Cloud Gaming") && !every.Single(g => g.Title == "Tetris").Mine, "owned and plan games merge by title");
         Ok(Titles.Norm("DOOM Eternal - Standard Edition (PC)") == Titles.Norm("DOOM Eternal"), "edition and brackets stripped");
         Ok(Titles.Norm("Like a Dragon: Infinite Wealth PS4 & PS5") == Titles.Norm("Like a Dragon: Infinite Wealth"), "PS4 & PS5 suffix");
         Ok(Titles.Norm("Monster Sanctuary (Windows Version)") == Titles.Norm("Monster Sanctuary"), "windows version");

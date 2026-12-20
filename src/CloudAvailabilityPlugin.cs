@@ -142,7 +142,8 @@ namespace CloudAvailability
                 Type = SiderbarItemType.View,
                 Icon = new TextBlock { Text = "☁", FontSize = 22, FontFamily = new System.Windows.Media.FontFamily("Segoe UI Symbol") },
                 Opened = () => new StatsView(() => LastReport, () => UpdateWithProgress(showSummary: false), () => LastError,
-                                             () => S.StatsHiddenLibraries ?? (S.StatsHiddenLibraries = new List<string>()), () => SavePluginSettings(S)),
+                                             () => S.StatsHiddenLibraries ?? (S.StatsHiddenLibraries = new List<string>()), () => SavePluginSettings(S),
+                                             () => S.StatsHiddenCharts ?? new List<string>()),
             };
         }
 
@@ -229,11 +230,13 @@ namespace CloudAvailability
                 r.Buy = r.Buy.OrderBy(o => S.Rank(o.Service)).ToList();
             }
             Seed(state);
+            var wanted = CloudLibrary(cat, S);
+            report.Included = Report.Plan(wanted);
             // A failed source must not take its tags off your games or empty the library: change nothing until all load.
             if (sources.Errors.Count == 0)
             {
                 OnUi(() => Apply(report.Rows.Where(r => r.Game != null).ToList(), state));  // with links or tags off, this removes ours
-                SyncLibrary(cat, state);
+                SyncLibrary(cat, state, wanted);
             }
             else logger.Warn("library and tags not changed: " + string.Join("; ", sources.Errors));
             Notify(report, state);
@@ -305,11 +308,10 @@ namespace CloudAvailability
 
         // A coming game is added with "Coming soon". Games that leave every service go, unless played:
         // those stay with "Not streaming any more", so playtime isn't lost.
-        private void SyncLibrary(Catalog cat, State st)
+        private void SyncLibrary(Catalog cat, State st, Dictionary<string, List<Offer>> wanted)
         {
             var db = PlayniteApi.Database;
             var prefix = S.AddTags && (S.TagPrefix ?? "").Trim().Length > 0 ? S.TagPrefix : null;
-            var wanted = CloudLibrary(cat, S);
             // ~3,450 in Dec 2026. Far more means a tampered or broken source: don't flood the library.
             if (wanted.Count > 15000) { logger.Error("cloud games library: " + wanted.Count + " games, not changed"); return; }
             List<Link> Links(List<Offer> offers) => offers.Where(o => SafeUrl(o.Url) != null).GroupBy(o => o.Service).Select(g => g.First())
@@ -633,6 +635,39 @@ namespace CloudAvailability
             .Select(g => Tuple.Create(g.Key, g.Count(r => r.Store != null && r.All.Any(o => o.Cloud && o.ArrivesOn == null && Stores.CopyStores(o).Contains(r.Store))), g.Count()))
             .OrderByDescending(t => t.Item2).ThenByDescending(t => t.Item3).ThenBy(t => t.Item1).ToList();
 
+
+        // Games your plans include (the cloud games library): title and the services that have it now.
+        public List<Tuple<string, List<string>>> Included = new List<Tuple<string, List<string>>>();
+        public static List<Tuple<string, List<string>>> Plan(Dictionary<string, List<Offer>> library) => library.Values
+            .Where(v => v.Any(o => o.ArrivesOn == null))
+            .Select(v => Tuple.Create(v[0].Title, v.Where(o => o.ArrivesOn == null).Select(Name).Distinct().ToList())).ToList();
+
+        // Every game you can play, merged by title: the libraries you own it in, services that stream your copy, and plans that include it.
+        public class Playable
+        {
+            public string Title;
+            public HashSet<string> Libs = new HashSet<string>(), Own = new HashSet<string>(), Plan = new HashSet<string>();
+            public bool Mine => Libs.Count > 0;
+            public bool On(string service) => Own.Contains(service) || Plan.Contains(service);
+        }
+        public List<Playable> Everything(Func<Row, bool> include = null)
+        {
+            var all = new Dictionary<string, Playable>();
+            Playable At(string title, string key)
+            {
+                var k = Titles.Norm(title) is var n && n.Length > 0 ? n : key;
+                if (!all.TryGetValue(k, out var p)) all[k] = p = new Playable { Title = title };
+                return p;
+            }
+            foreach (var r in Rows.Where(r => include == null || include(r))) At(r.Title, r.Key).Libs.Add(r.From);
+            foreach (var g in Owned(include)) At(g.Title, g.Title).Own.UnionWith(g.Cloud.Where(g.Streams).Select(Name));
+            foreach (var t in Included) At(t.Item1, t.Item1).Plan.UnionWith(t.Item2);
+            return all.Values.Where(p => p.Mine || p.Plan.Count > 0).ToList();
+        }
+
+        // Per library copy: the services that stream that copy (for the flow chart).
+        public static List<string> StreamsCopy(Row r) => r.Store == null ? new List<string>() :
+            r.All.Where(o => o.Cloud && o.ArrivesOn == null && Stores.CopyStores(o).Contains(r.Store)).Select(Name).Distinct().ToList();
 
         public const string Unchanged = "Nothing was changed; it tries again next time.";
 

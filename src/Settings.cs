@@ -47,6 +47,7 @@ namespace CloudAvailability
         public bool Quiet { get; set; } = true;
 
         public bool ShowStatsPage { get; set; } = true;         // the "Cloud Games Statistics" sidebar page
+        public List<string> StatsHiddenCharts { get; set; } = new List<string>();  // charts unticked for that page (StatsView.Charts keys)
 
         public bool SetupDone { get; set; } = false;            // first-start setup shown
         public bool CheckForUpdates { get; set; } = true;       // a GitHub release check once a day (quiet mode still shows nothing)

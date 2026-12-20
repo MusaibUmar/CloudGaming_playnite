@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -49,8 +50,6 @@ namespace CloudAvailability
             Inline("Tag prefix", "Settings.TagPrefix", 160);
             Check("Settings.AddLinks", "Add play links");
             LibrariesSection();
-            panel.Children.Add(new Border { Height = 10 });
-            Check("Settings.ShowStatsPage", "Statistics page in the sidebar (after a restart)");
 
             Header("Notifications");
             Check("Quiet", "Never show notifications");
@@ -58,6 +57,7 @@ namespace CloudAvailability
             Header("Advanced");
             Inline("Check every", "Settings.UpdateHours", 50, "hours");
             Check("Settings.CheckForUpdates", "Tell me about new versions");
+            ChartsSection(Check("Settings.ShowStatsPage", "Statistics page in the sidebar (after a restart)"));
             // Cloud Dosage's and IGDB's terms: apps showing their data credit and link to them.
             var credit = new TextBlock { Margin = new Thickness(0, 12, 0, 0), Opacity = 0.7 };
             System.Windows.Documents.Hyperlink Link(string text, string url)
@@ -140,6 +140,30 @@ namespace CloudAvailability
             };
         }
 
+        // The statistics page's charts, one tickbox each; shown only while the page itself is on.
+        private void ChartsSection(CheckBox page)
+        {
+            var box = new WrapPanel { Margin = new Thickness(26, 4, 0, 0) };
+            panel.Children.Add(box);
+            void Shown() => box.Visibility = page.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+            page.Checked += (_, __) => Shown();
+            page.Unchecked += (_, __) => Shown();
+            DataContextChanged += (_, __) =>
+            {
+                box.Children.Clear();
+                if (Vm == null) return;
+                var off = Vm.Settings.StatsHiddenCharts ?? (Vm.Settings.StatsHiddenCharts = new List<string>());
+                foreach (var (key, name) in StatsView.Charts)
+                {
+                    var c = new CheckBox { Content = name, Width = 290, Margin = new Thickness(0, 4, 0, 0), IsChecked = !off.Contains(key) };
+                    c.SetResourceReference(ForegroundProperty, "TextBrush");
+                    c.Click += (_, __) => { off.Remove(key); if (c.IsChecked != true) off.Add(key); };
+                    box.Children.Add(c);
+                }
+                Shown();
+            };
+        }
+
         private UIElement ServiceRow(ServiceChoice c)
         {
             var grid = new Grid { DataContext = c };
@@ -216,12 +240,13 @@ namespace CloudAvailability
         }
         private void Label(string text) => panel.Children.Add(new TextBlock { Text = text, Margin = new Thickness(0, 8, 0, 4), TextWrapping = TextWrapping.Wrap });
 
-        private void Check(string path, string text)
+        private CheckBox Check(string path, string text)
         {
             var c = new CheckBox { Content = text, Margin = new Thickness(0, 5, 0, 0) };
             c.SetResourceReference(ForegroundProperty, "TextBrush");
             c.SetBinding(ToggleButton.IsCheckedProperty, new Binding(path) { Mode = BindingMode.TwoWay });
             panel.Children.Add(c);
+            return c;
         }
 
         // label [box] suffix, on one line
