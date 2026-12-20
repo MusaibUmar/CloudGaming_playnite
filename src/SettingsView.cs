@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -115,7 +116,7 @@ namespace CloudAvailability
             DataContextChanged += (_, __) => { lists = new[] { included, own }; FillServices(); };
         }
 
-        public static readonly (string Kind, string Text)[] Kinds = { ("own", "You own the game"), ("both", "Your games or the plan's"), ("plan", "Plan games only") };
+        public static readonly (string Kind, string Text)[] Kinds = { ("own", "You own the game"), ("both", "Your owned games + plan"), ("plan", "Service games only") };
         private StackPanel[] lists;
         private void FillServices()
         {
@@ -158,25 +159,51 @@ namespace CloudAvailability
         // The statistics page's charts, one tickbox each; shown only while the page itself is on.
         private void ChartsSection(CheckBox page)
         {
-            var box = new WrapPanel { Margin = new Thickness(26, 4, 0, 0) };
+            var box = chartBox = new StackPanel { Margin = new Thickness(26, 6, 0, 0) };
             panel.Children.Add(box);
             void Shown() => box.Visibility = page.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
             page.Checked += (_, __) => Shown();
             page.Unchecked += (_, __) => Shown();
-            DataContextChanged += (_, __) =>
+            DataContextChanged += (_, __) => { FillCharts(box); Shown(); };
+        }
+
+        // One card per chart, like the service list: drag ⠿ to set the page's order, tick to show it. Names use the RGB colours.
+        private class ChartDrag { public string Key; }
+        private StackPanel chartBox;
+        private void FillCharts(StackPanel box)
+        {
+            box.Children.Clear();
+            if (Vm == null) return;
+            var st = Vm.Settings;
+            var off = st.StatsHiddenCharts ?? (st.StatsHiddenCharts = new List<string>());
+            foreach (var key in StatsView.Order(st))
             {
-                box.Children.Clear();
-                if (Vm == null) return;
-                var off = Vm.Settings.StatsHiddenCharts ?? (Vm.Settings.StatsHiddenCharts = new List<string>());
-                foreach (var (key, name) in StatsView.Charts)
+                var chart = StatsView.Charts.First(x => x.Key == key);
+                var row = new DockPanel();
+                var handle = new TextBlock { Text = "⠿", FontSize = 16, Margin = new Thickness(2, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.SizeAll, Opacity = 0.6, ToolTip = "Drag to reorder" };
+                var name = new TextBlock { Text = chart.Name };
+                if (StatsView.KindBrush(chart.Kind, st) is Brush b) name.Foreground = b;
+                var on = new CheckBox { Content = name, IsChecked = !off.Contains(key), VerticalAlignment = VerticalAlignment.Center };
+                on.SetResourceReference(ForegroundProperty, "TextBrush");
+                on.Click += (_, __) => { off.Remove(key); if (on.IsChecked != true) off.Add(key); };
+                row.Children.Add(handle); row.Children.Add(on);
+                var card = new Border { Child = row, Background = Card, BorderBrush = CardLine, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4),
+                                        Padding = new Thickness(8, 5, 8, 5), Margin = new Thickness(0, 0, 0, 4), AllowDrop = true, MaxWidth = 520, HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 420 };
+                handle.MouseLeftButtonDown += (_, e) => { DragDrop.DoDragDrop(card, new ChartDrag { Key = key }, DragDropEffects.Move); e.Handled = true; };
+                card.DragOver += (_, e) => { card.BorderBrush = DropLine; e.Effects = DragDropEffects.Move; e.Handled = true; };
+                card.DragLeave += (_, __) => card.BorderBrush = CardLine;
+                card.Drop += (_, e) =>
                 {
-                    var c = new CheckBox { Content = name, Width = 290, Margin = new Thickness(0, 4, 0, 0), IsChecked = !off.Contains(key) };
-                    c.SetResourceReference(ForegroundProperty, "TextBrush");
-                    c.Click += (_, __) => { off.Remove(key); if (c.IsChecked != true) off.Add(key); };
-                    box.Children.Add(c);
-                }
-                Shown();
-            };
+                    card.BorderBrush = CardLine;
+                    if (!(e.Data.GetData(typeof(ChartDrag)) is ChartDrag d) || d.Key == key) return;
+                    var order = StatsView.Order(st);
+                    order.Remove(d.Key);
+                    order.Insert(order.IndexOf(key), d.Key);
+                    st.StatsChartOrder = order;
+                    FillCharts(box);
+                };
+                box.Children.Add(card);
+            }
         }
 
         // The three RGB-rule colours: type a hex value or tap a swatch. Service names everywhere follow them.
@@ -199,7 +226,7 @@ namespace CloudAvailability
                     {
                         var v = hex.Text.Trim();
                         if (kind == "own") Vm.Settings.ColourOwn = v; else if (kind == "both") Vm.Settings.ColourBoth = v; else Vm.Settings.ColourPlan = v;
-                        Paint(); FillServices();
+                        Paint(); FillServices(); if (chartBox != null) FillCharts(chartBox);
                     };
                     Paint();
                     row.Children.Add(label); row.Children.Add(hex);

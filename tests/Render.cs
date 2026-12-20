@@ -49,8 +49,22 @@ static class Render
         vm.Settings.Quiet = false;
         vm.Quiet = false;
         Save(new CloudSettingsView { DataContext = vm }, 720, 1700, Path.Combine(a[0], "settings.png"), dark: true);
+        // Again with Advanced opened (a tap on its header), the chart list dragged into a new order.
+        vm.Settings.StatsChartOrder = new List<string> { "venn", "headline" };
+        var open = new CloudSettingsView { DataContext = vm };
+        Find(open.Content as DependencyObject, t => t.Text.StartsWith("Advanced"))?.RaiseEvent(
+            new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
+        Save(open, 720, 1900, Path.Combine(a[0], "settings_advanced.png"), dark: true);
         Console.WriteLine("rendered");
         return 0;
+    }
+
+    static TextBlock Find(DependencyObject d, Func<TextBlock, bool> match)
+    {
+        if (d is TextBlock t && match(t)) return t;
+        foreach (var c in LogicalTreeHelper.GetChildren(d).OfType<DependencyObject>())
+            if (Find(c, match) is TextBlock f) return f;
+        return null;
     }
 
     static void Save(FrameworkElement el, int w, int h, string file, bool dark = false)

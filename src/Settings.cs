@@ -53,6 +53,7 @@ namespace CloudAvailability
         public string ColourBoth { get; set; } = Rgb.Both;
         public string ColourPlan { get; set; } = Rgb.Plan;
         public List<string> StatsHiddenCharts { get; set; } = new List<string>();  // charts unticked for that page (StatsView.Charts keys)
+        public List<string> StatsChartOrder { get; set; }                         // chart keys, dragged in settings; null = default order
         public List<string> StatsHiddenPlans { get; set; } = new List<string>();   // plans unticked on the statistics screen
         public List<string> StatsVenn { get; set; } = new List<string>();          // Venn picks: "lib:Steam", "svc:GeForce Now"; empty = the 3 biggest services
 

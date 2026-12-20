@@ -13,19 +13,25 @@ namespace CloudAvailability
     // Sidebar screen: a headline number, then the charts the user picked in settings. Drawn with plain WPF shapes (no chart library).
     public class StatsView : UserControl
     {
-        // Every chart the page can show; settings lists them in this order. Keys are saved in CloudSettings.StatsHiddenCharts.
-        public static readonly (string Key, string Name)[] Charts =
+        // Every chart the page can show, in the default order: its heading, and the RGB-rule colour of that heading (null: plain text).
+        // Settings shows the same names and colours; keys are saved in CloudSettings.StatsHiddenCharts and StatsChartOrder.
+        public static readonly (string Key, string Name, string Kind)[] Charts =
         {
-            ("headline", "Headline number"),
-            ("services", "Your games per service"),
-            ("libraries", "Your games per library"),
-            ("playable", "Everything you can play, per service"),
-            ("treemap", "Treemap of services"),
-            ("pie_included", "Plan games by service (pie)"),
-            ("flow", "Libraries to services (flow)"),
-            ("pie_library", "Streamable games by library (pie)"),
-            ("venn", "Overlap (pick any 3)"),
+            ("headline", "Headline number", null),
+            ("services", "Streamable games on each service", "own"),
+            ("libraries", "Streamable games on each library", "own"),
+            ("playable", "Everything you can play on cloud", null),
+            ("treemap", "Everything you can play on cloud in block chart", "both"),
+            ("pie_included", "Games included in each service (pie chart)", "plan"),
+            ("flow", "Library to service mapping (flow chart)", "own"),
+            ("pie_library", "Streamable games on each library (pie chart)", "own"),
+            ("venn", "Games common between services and libraries", "both"),
         };
+
+        // The user's order (dragged in settings), then any chart it doesn't name yet, in the default order.
+        public static List<string> Order(CloudSettings s) => (s.StatsChartOrder ?? new List<string>()).Where(k => Charts.Any(c => c.Key == k))
+            .Concat(Charts.Select(c => c.Key)).Distinct().ToList();
+        public static Brush KindBrush(string kind, CloudSettings s) => kind == null ? null : new SolidColorBrush(Rgb.Parse(Rgb.Hex(kind, s)) ?? Colors.Gray);
 
         private double W = 600;  // the page width, set from the window on each fill
         private static readonly Color[] Cats = { C(0x338ced), C(0xe76624), C(0x00a888), C(0xd28e05), C(0xe24d8b), C(0x0aac23), C(0x9887ef), C(0xeb6263) };
@@ -34,6 +40,7 @@ namespace CloudAvailability
         private static readonly SolidColorBrush Accent = new SolidColorBrush(Cats[0]);
         private static readonly SolidColorBrush Aqua = new SolidColorBrush(Cats[2]);
         private static readonly SolidColorBrush Grey = new SolidColorBrush(C(0x6b6b6b));
+        private static readonly SolidColorBrush Owned = new SolidColorBrush(C(0xffc53d));  // a green service's games you own (yellow), beside its plan games in green
         private static readonly SolidColorBrush Neutral = new SolidColorBrush(C(0x6e7781));  // libraries and totals: no RGB meaning
         private static readonly Brush Track = new SolidColorBrush(Color.FromArgb(0x26, 0x80, 0x80, 0x80));
         private static readonly Brush Dim = new SolidColorBrush(Color.FromArgb(0xA0, 0x90, 0x90, 0x90));
@@ -127,9 +134,9 @@ namespace CloudAvailability
             var lib = r.Owned(chosen);
             var mine = lib.Count(g => g.Cloud.Any(g.Streams));
             var off = new HashSet<string>(s.StatsHiddenCharts);
-            bool Show(string key) => !off.Contains(key);
+            var draw = new Dictionary<string, Action>();
 
-            if (Show("headline"))
+            draw["headline"] = () =>
             {
                 var hero = new TextBlock { Margin = new Thickness(0, 0, 0, 2) };
                 hero.Inlines.Add(new Run(mine.ToString()) { FontSize = 52, FontWeight = FontWeights.Light });
@@ -137,13 +144,12 @@ namespace CloudAvailability
                 root.Children.Add(hero);
                 root.Children.Add(Muted("of your games stream with your copy"));
                 root.Children.Add(Bar(new[] { (mine, (Brush)Neutral) }, lib.Count, 8, new Thickness(0, 10, 0, 34)));
-            }
+            };
 
             var services = Report.WithYourCopy(lib);
-            if (Show("services") && services.Count > 0)
-                Rows(root, "Services", services.Select(kv => Tuple.Create(kv.Key, kv.Value, lib.Count)), Svc, true);
+            draw["services"] = () => { if (services.Count > 0) Rows(root, "services", services.Select(kv => Tuple.Create(kv.Key, kv.Value, lib.Count)), Svc, true); };
             var byLib = r.ByLibrary(chosen);
-            if (Show("libraries")) Rows(root, "Libraries", byLib, Lib, true);
+            draw["libraries"] = () => Rows(root, "libraries", byLib, Lib, true);
 
             var all = r.Everything(chosen, plan => !s.StatsHiddenPlans.Contains(plan));
             // Per service: (your games, games your plans include that you don't own), biggest first.
@@ -151,12 +157,13 @@ namespace CloudAvailability
                 .Select(s => (s, mine: all.Count(p => p.Mine && p.On(s)), inc: all.Count(p => !p.Mine && p.On(s))))
                 .OrderByDescending(t => t.mine + t.inc).ThenBy(t => t.s).ToList();
 
-            if (Show("playable") && per.Count > 0) Playable(root, per);
-            if (Show("treemap") && per.Count > 0) Treemap(root, per);
-            if (Show("pie_included") && all.Any(p => p.Plan.Count > 0)) Pie(root, "Plan games by service", per.Select(t => (t.s, all.Count(p => p.Plan.Contains(t.s)))), total: false, nameColour: Svc);
-            if (Show("flow")) Flow(root, r.Rows.Where(chosen).ToList());
-            if (Show("pie_library") && byLib.Any(t => t.Item2 > 0)) Pie(root, "Streamable games by library", byLib.Select(t => (t.Item1, t.Item2)), nameColour: Lib);
-            if (Show("venn")) Venn(root, all, r.Libraries().Select(kv => kv.Key).Where(l => !hidden.Contains(l)).ToList(), per.Select(t => t.s).ToList());
+            draw["playable"] = () => { if (per.Count > 0) Playable(root, per); };
+            draw["treemap"] = () => { if (per.Count > 0) Treemap(root, per); };
+            draw["pie_included"] = () => { if (all.Any(p => p.Plan.Count > 0)) Pie(root, "pie_included", per.Select(t => (t.s, all.Count(p => p.Plan.Contains(t.s)))), total: false, nameColour: Svc); };
+            draw["flow"] = () => Flow(root, r.Rows.Where(chosen).ToList());
+            draw["pie_library"] = () => { if (byLib.Any(t => t.Item2 > 0)) Pie(root, "pie_library", byLib.Select(t => (t.Item1, t.Item2)), nameColour: Lib); };
+            draw["venn"] = () => Venn(root, all, r.Libraries().Select(kv => kv.Key).Where(l => !hidden.Contains(l)).ToList(), per.Select(t => t.s).ToList());
+            foreach (var key in Order(s).Where(k => !off.Contains(k))) draw[key]();
 
             if (r.Errors.Count > 0)
                 root.Children.Add(new TextBlock { Text = "Couldn't update: " + string.Join("; ", r.Errors) + ". " + Report.Unchanged, Foreground = Brushes.OrangeRed, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) });
@@ -172,9 +179,9 @@ namespace CloudAvailability
         // ---------- Charts ----------
 
         // name · n / of, and a thin bar, per row.
-        private void Rows(StackPanel root, string title, IEnumerable<Tuple<string, int, int>> rows, Func<string, SolidColorBrush> colourOf, bool colourName)
+        private void Rows(StackPanel root, string key, IEnumerable<Tuple<string, int, int>> rows, Func<string, SolidColorBrush> colourOf, bool colourName)
         {
-            Heading(root, title);
+            ChartHead(root, key);
             foreach (var t in rows)
             {
                 root.Children.Add(NameCount(t.Item1, t.Item2.ToString(), " / " + t.Item3, colourName ? colourOf(t.Item1) : null));
@@ -186,14 +193,14 @@ namespace CloudAvailability
         // Per service: your games (green) and plan games you don't own (blue), on one scale.
         private void Playable(StackPanel root, List<(string s, int mine, int inc)> per)
         {
-            Heading(root, "Everything you can play");
-            if (per.Any(t => Split(t.s))) Legend(root, new[] { ("Lighter part (green services): your games", Dim) });
+            ChartHead(root, "playable");
+            if (per.Any(t => Split(t.s))) Legend(root, new[] { ("Your owned games (green services)", (Brush)Owned) });
             var max = per.Max(t => t.mine + t.inc);
             foreach (var t in per)
             {
                 var c = Svc(t.s);
                 root.Children.Add(NameCount(t.s, (t.mine + t.inc).ToString("N0"), "", c));
-                var parts = Split(t.s) ? new[] { (t.mine, (Brush)new SolidColorBrush(Tint(c.Color))), (t.inc, c) } : new[] { (t.mine + t.inc, (Brush)c) };
+                var parts = Split(t.s) ? new[] { (t.mine, (Brush)Owned), (t.inc, c) } : new[] { (t.mine + t.inc, (Brush)c) };
                 root.Children.Add(Bar(parts, max, 6, new Thickness(0, 5, 0, 14), track: false));
             }
             Gap(root);
@@ -202,7 +209,7 @@ namespace CloudAvailability
         // One block per service sized by what you can play there; its lighter part is your own games.
         private void Treemap(StackPanel root, List<(string s, int mine, int inc)> per)
         {
-            Heading(root, "Treemap");
+            ChartHead(root, "treemap");
             const double h = 340;
             var canvas = new Canvas { Width = W, Height = h, Margin = new Thickness(0, 0, 0, 8), ClipToBounds = true };
             var items = per.Where(t => t.mine + t.inc > 0).ToList();
@@ -215,7 +222,7 @@ namespace CloudAvailability
                 var wide = rc.Width >= rc.Height;
                 var a = wide ? new Rect(rc.X, rc.Y, rc.Width * share, rc.Height) : new Rect(rc.X, rc.Y, rc.Width, rc.Height * share);
                 var b = wide ? new Rect(rc.X + a.Width, rc.Y, rc.Width - a.Width, rc.Height) : new Rect(rc.X, rc.Y + a.Height, rc.Width, rc.Height - a.Height);
-                Block(canvas, a, new SolidColorBrush(Tint(col)), $"{t.s}: {t.mine:N0} of your games");
+                Block(canvas, a, Owned, $"{t.s}: {t.mine:N0} of your games");
                 Block(canvas, b, new SolidColorBrush(col), Split(t.s) ? $"{t.s}: {t.inc:N0} in your plan" : $"{t.s}: {t.mine + t.inc:N0} games");
                 Place(canvas, new Rectangle { Width = rc.Width, Height = rc.Height, Stroke = new SolidColorBrush(Color.FromArgb(0x99, 0, 0, 0)), StrokeThickness = 2, IsHitTestVisible = false }, rc.X, rc.Y);  // blocks of one colour sit side by side
                 if (rc.Width > 70 && rc.Height > 34)
@@ -228,7 +235,7 @@ namespace CloudAvailability
                 }
             }
             root.Children.Add(canvas);
-            if (items.Any(t => Split(t.s))) Legend(root, new[] { ("Lighter part (green services): your games", Dim) });
+            if (items.Any(t => Split(t.s))) Legend(root, new[] { ("Your owned games (green services)", (Brush)Owned) });
             Gap(root);
         }
 
@@ -240,9 +247,9 @@ namespace CloudAvailability
 
         // Donut with a legend; at most 8 slices (the rest fold into "Other"), never a slice of 0.
         // Services: slices in the service's RGB colour, a shade lighter for each further service of that colour. Libraries: the other hues.
-        private void Pie(StackPanel root, string title, IEnumerable<(string name, int n)> values, bool total = true, Func<string, SolidColorBrush> nameColour = null)
+        private void Pie(StackPanel root, string key, IEnumerable<(string name, int n)> values, bool total = true, Func<string, SolidColorBrush> nameColour = null)
         {
-            Heading(root, title);
+            ChartHead(root, key);
             var pairs = values.Where(p => p.n > 0).OrderByDescending(p => p.n).ToList();
             if (pairs.Count > 8) pairs = pairs.Take(7).Concat(new[] { ("Other", pairs.Skip(7).Sum(p => p.n)) }).ToList();
             var sum = (double)pairs.Sum(p => p.n);
@@ -302,7 +309,7 @@ namespace CloudAvailability
                 foreach (var s in on) flows[(r.From, s)] = (flows.TryGetValue((r.From, s), out var v) ? v : 0) + 1.0 / on.Count;
             }
             if (flows.Count == 0) return;
-            Heading(root, "Libraries to services");
+            ChartHead(root, "flow");
             var left = size.OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key).Select(kv => kv.Key).ToList();
             var right = flows.GroupBy(f => f.Key.svc).OrderByDescending(g => g.Sum(f => f.Value)).Select(g => g.Key).ToList();
             const double pad = 16, nodeW = 12, x0 = 130; var x1 = W - 140;
@@ -375,7 +382,7 @@ namespace CloudAvailability
         // Picks are saved as "lib:Steam" / "svc:GeForce Now"; with none saved yet, the 3 biggest services.
         private void Venn(StackPanel root, List<Report.Playable> all, List<string> libs, List<string> services)
         {
-            Heading(root, "Overlap");
+            ChartHead(root, "venn");
             var options = libs.Select(l => "lib:" + l).Concat(services.Select(x => "svc:" + x)).ToList();
             var saved = s.StatsVenn.Where(options.Contains).ToList();
             var keys = saved.Count >= 2 ? saved : services.Take(3).Select(x => "svc:" + x).ToList();
@@ -525,6 +532,14 @@ namespace CloudAvailability
             return c;
         }
 
+        // A chart's heading: its name from Charts, in its RGB-rule colour.
+        private void ChartHead(StackPanel root, string key)
+        {
+            var c = Charts.First(x => x.Key == key);
+            var t = new TextBlock { Text = c.Name, FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 10) };
+            if (KindBrush(c.Kind, s) is Brush b) t.Foreground = b;
+            root.Children.Add(t);
+        }
         private static void Heading(StackPanel root, string title) =>
             root.Children.Add(new TextBlock { Text = title.ToUpperInvariant(), FontSize = 11, FontWeight = FontWeights.SemiBold, Opacity = 0.55, Margin = new Thickness(0, 0, 0, 10) });
         private static void Gap(StackPanel root) => root.Children.Add(new Border { Height = 28 });
