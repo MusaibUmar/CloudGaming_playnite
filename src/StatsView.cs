@@ -153,7 +153,7 @@ namespace CloudAvailability
 
             if (Show("playable") && per.Count > 0) Playable(root, per);
             if (Show("treemap") && per.Count > 0) Treemap(root, per);
-            if (Show("pie_included") && per.Any(t => t.inc > 0)) Pie(root, "Plan games by service", per.Select(t => (t.s, t.inc)), total: false, nameColour: Svc);
+            if (Show("pie_included") && all.Any(p => p.Plan.Count > 0)) Pie(root, "Plan games by service", per.Select(t => (t.s, all.Count(p => p.Plan.Contains(t.s)))), total: false, nameColour: Svc);
             if (Show("flow")) Flow(root, r.Rows.Where(chosen).ToList());
             if (Show("pie_library") && byLib.Any(t => t.Item2 > 0)) Pie(root, "Streamable games by library", byLib.Select(t => (t.Item1, t.Item2)), nameColour: Lib);
             if (Show("venn")) Venn(root, all, r.Libraries().Select(kv => kv.Key).Where(l => !hidden.Contains(l)).ToList(), per.Select(t => t.s).ToList());
@@ -164,6 +164,8 @@ namespace CloudAvailability
 
         // The RGB rule: a service name's colour says what it needs (red: own the game, green: either, blue: plan games only).
         private SolidColorBrush Svc(string name) => Rgb.ByName(name, s) ?? Neutral;
+        // Only a green service has two kinds of game to tell apart (your copies and its plan's); red and blue get one solid colour.
+        private bool Split(string name) => Rgb.Codes.TryGetValue(name, out var code) && Rgb.Kind(code, s) == "both";
         private Dictionary<string, SolidColorBrush> libColour = new Dictionary<string, SolidColorBrush>();
         private SolidColorBrush Lib(string name) => libColour.TryGetValue(name, out var b) ? b : Neutral;
 
@@ -185,13 +187,14 @@ namespace CloudAvailability
         private void Playable(StackPanel root, List<(string s, int mine, int inc)> per)
         {
             Heading(root, "Everything you can play");
-            Legend(root, new[] { ("Lighter part: your games", Dim) });
+            if (per.Any(t => Split(t.s))) Legend(root, new[] { ("Lighter part (green services): your games", Dim) });
             var max = per.Max(t => t.mine + t.inc);
             foreach (var t in per)
             {
                 var c = Svc(t.s);
                 root.Children.Add(NameCount(t.s, (t.mine + t.inc).ToString("N0"), "", c));
-                root.Children.Add(Bar(new[] { (t.mine, (Brush)new SolidColorBrush(Tint(c.Color))), (t.inc, c) }, max, 6, new Thickness(0, 5, 0, 14), track: false));
+                var parts = Split(t.s) ? new[] { (t.mine, (Brush)new SolidColorBrush(Tint(c.Color))), (t.inc, c) } : new[] { (t.mine + t.inc, (Brush)c) };
+                root.Children.Add(Bar(parts, max, 6, new Thickness(0, 5, 0, 14), track: false));
             }
             Gap(root);
         }
@@ -208,12 +211,12 @@ namespace CloudAvailability
             {
                 var t = items[i]; var rc = rects[i]; var col = Svc(t.s).Color;
                 if (rc.IsEmpty) continue;
-                var share = (double)t.mine / (t.mine + t.inc);
+                var share = Split(t.s) ? (double)t.mine / (t.mine + t.inc) : 0;
                 var wide = rc.Width >= rc.Height;
                 var a = wide ? new Rect(rc.X, rc.Y, rc.Width * share, rc.Height) : new Rect(rc.X, rc.Y, rc.Width, rc.Height * share);
                 var b = wide ? new Rect(rc.X + a.Width, rc.Y, rc.Width - a.Width, rc.Height) : new Rect(rc.X, rc.Y + a.Height, rc.Width, rc.Height - a.Height);
                 Block(canvas, a, new SolidColorBrush(Tint(col)), $"{t.s}: {t.mine:N0} of your games");
-                Block(canvas, b, new SolidColorBrush(col), $"{t.s}: {t.inc:N0} in your plans");
+                Block(canvas, b, new SolidColorBrush(col), Split(t.s) ? $"{t.s}: {t.inc:N0} in your plan" : $"{t.s}: {t.mine + t.inc:N0} games");
                 Place(canvas, new Rectangle { Width = rc.Width, Height = rc.Height, Stroke = new SolidColorBrush(Color.FromArgb(0x99, 0, 0, 0)), StrokeThickness = 2, IsHitTestVisible = false }, rc.X, rc.Y);  // blocks of one colour sit side by side
                 if (rc.Width > 70 && rc.Height > 34)
                 {
@@ -225,7 +228,7 @@ namespace CloudAvailability
                 }
             }
             root.Children.Add(canvas);
-            Legend(root, new[] { ("Lighter part: your games", Dim) });
+            if (items.Any(t => Split(t.s))) Legend(root, new[] { ("Lighter part (green services): your games", Dim) });
             Gap(root);
         }
 
