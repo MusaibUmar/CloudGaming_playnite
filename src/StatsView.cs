@@ -20,7 +20,7 @@ namespace CloudAvailability
             ("headline", "Headline number", null),
             ("services", "Streamable games on each service", "own"),
             ("libraries", "Streamable games on each library", "own"),
-            ("playable", "Everything you can play on cloud", null),
+            ("playable", "Everything you can play on cloud", "both"),
             ("treemap", "Everything you can play on cloud in block chart", "both"),
             ("pie_included", "Games included in each service (pie chart)", "plan"),
             ("flow", "Library to service mapping (flow chart)", "own"),

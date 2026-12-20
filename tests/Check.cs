@@ -35,6 +35,11 @@ static class Check
         mix.Rows.Add(new Row { Key = "a", Title = "Dredge", From = "Steam" });
         var every = mix.Everything();
         Ok(every.Count == 2 && every.Single(g => g.Mine).Plan.Contains("Xbox Cloud Gaming") && !every.Single(g => g.Title == "Tetris").Mine, "owned and plan games merge by title");
+        var sora = new Report { Included = new List<Tuple<string, List<string>>> { Tuple.Create("Plan Game", new List<string> { "Sora Stream" }) } };
+        var proCopy = Row.Make("p", "Pro Game", "Steam", null, new List<Offer> { new Offer { Service = "sora", Label = "Sora Stream Pro", Cloud = true, Own = true, OnStores = new[] { "steam" } } }, new HashSet<string> { "steam" });
+        proCopy.Store = "steam"; sora.Rows.Add(proCopy);
+        var soraAll = sora.Everything();
+        Ok(soraAll.Count(g => g.On("Sora Stream")) == 2 && !soraAll.Any(g => g.On("Sora Stream Pro")), "Sora Pro copies and Sora plan games are one service");
         Ok(Titles.Norm("DOOM Eternal - Standard Edition (PC)") == Titles.Norm("DOOM Eternal"), "edition and brackets stripped");
         Ok(Titles.Norm("Like a Dragon: Infinite Wealth PS4 & PS5") == Titles.Norm("Like a Dragon: Infinite Wealth"), "PS4 & PS5 suffix");
         Ok(Titles.Norm("Monster Sanctuary (Windows Version)") == Titles.Norm("Monster Sanctuary"), "windows version");

@@ -663,10 +663,14 @@ namespace CloudAvailability
                 return p;
             }
             foreach (var r in Rows.Where(r => include == null || include(r))) At(r.Title, r.Key).Libs.Add(r.From);
-            foreach (var g in Owned(include)) At(g.Title, g.Title).Own.UnionWith(g.Cloud.Where(g.Streams).Select(Name));
+            foreach (var g in Owned(include)) At(g.Title, g.Title).Own.UnionWith(g.Cloud.Where(g.Streams).Select(Name).Select(Canon));
             foreach (var t in Included) At(t.Item1, t.Item1).Plan.UnionWith(t.Item2.Where(n => plan == null || plan(n)));
             return all.Values.Where(p => p.Mine || p.Plan.Count > 0).ToList();
         }
+
+        // A plan service's stream-your-own name back to the plan's ("Sora Stream Pro" -> "Sora Stream", "PlayStation Cloud" -> "PlayStation Plus Premium"),
+        // so one service is one block: its plan games and your own copies together.
+        public static string Canon(string name) => Rgb.Codes.TryGetValue(name, out var code) && Service.All.FirstOrDefault(x => x.Code == code && !x.Own) is Service sv ? sv.Name : name;
 
         // Per library copy: the services that stream that copy (for the flow chart).
         public static List<string> StreamsCopy(Row r) => r.Store == null ? new List<string>() :
