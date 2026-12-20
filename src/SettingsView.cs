@@ -47,18 +47,31 @@ namespace CloudAvailability
 
             Header("Your games");
             Check("Settings.AddTags", "Tag games with where they stream");
-            Inline("Tag prefix", "Settings.TagPrefix", 160);
             Check("Settings.AddLinks", "Add play links");
             LibrariesSection();
 
             Header("Notifications");
             Check("Quiet", "Never show notifications");
 
-            Header("Advanced");
+            // Advanced starts folded: a tap on its header opens it.
+            var main = panel;
+            var adv = new StackPanel { Visibility = Visibility.Collapsed };
+            panel = adv;
+            var head = new TextBlock { Text = "Advanced  ▸", FontWeight = FontWeights.SemiBold, FontSize = 16, Margin = new Thickness(0, 22, 0, 8), Cursor = Cursors.Hand };
+            head.MouseLeftButtonUp += (_, __) =>
+            {
+                var open = adv.Visibility != Visibility.Visible;
+                adv.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+                head.Text = open ? "Advanced  ▾" : "Advanced  ▸";
+            };
+            main.Children.Add(head);
+            main.Children.Add(adv);
+            Inline("Tag prefix", "Settings.TagPrefix", 160);
             Inline("Check every", "Settings.UpdateHours", 50, "hours");
             Check("Settings.CheckForUpdates", "Tell me about new versions");
             ColoursSection();
             ChartsSection(Check("Settings.ShowStatsPage", "Statistics page in the sidebar (after a restart)"));
+            panel = main;
             // Cloud Dosage's and IGDB's terms: apps showing their data credit and link to them.
             var credit = new TextBlock { Margin = new Thickness(0, 12, 0, 0), Opacity = 0.7 };
             System.Windows.Documents.Hyperlink Link(string text, string url)
@@ -93,8 +106,6 @@ namespace CloudAvailability
         {
             Header(title);
             Note("Drag ⠿ to reorder. Links and tags follow this order.");
-            key = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
-            panel.Children.Add(key);
             var included = new StackPanel();
             var own = new StackPanel();
             SubHeader("Included in your plan", "Using our Game Pass, PS Plus or Luna plugin? Turn that service off here.");
@@ -105,19 +116,11 @@ namespace CloudAvailability
         }
 
         public static readonly (string Kind, string Text)[] Kinds = { ("own", "You own the game"), ("both", "Your games or the plan's"), ("plan", "Plan games only") };
-        private WrapPanel key;
         private StackPanel[] lists;
         private void FillServices()
         {
             if (Vm == null || lists == null) return;
             foreach (var l in lists) l.Children.Clear();
-            key.Children.Clear();
-            foreach (var (kind, text) in Kinds)
-            {
-                var b = new SolidColorBrush(Rgb.Parse(Rgb.Hex(kind, Vm.Settings)) ?? Colors.Gray);
-                key.Children.Add(new System.Windows.Shapes.Ellipse { Width = 9, Height = 9, Fill = b, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
-                key.Children.Add(new TextBlock { Text = text, Foreground = b, Margin = new Thickness(0, 0, 18, 0) });
-            }
             Vm.Choices.CollectionChanged -= OnReorder;
             Vm.Choices.CollectionChanged += OnReorder;
             foreach (var c in Vm.Choices) lists[c.Service.Own ? 1 : 0].Children.Add(ServiceRow(c));

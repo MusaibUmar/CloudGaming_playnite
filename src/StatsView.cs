@@ -80,7 +80,11 @@ namespace CloudAvailability
             }
             head.Children.Add(new TextBlock { Text = "Cloud Games Statistics", FontSize = 22, FontWeight = FontWeights.Light, VerticalAlignment = VerticalAlignment.Center });
             root.Children.Add(head);
-            Content = new ScrollViewer { Content = root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto };
+            // Redrawn after every tap: keep the scroll position, or each tap would jump back to the top.
+            var was = (Content as ScrollViewer)?.VerticalOffset ?? 0;
+            var sv = new ScrollViewer { Content = root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto };
+            Content = sv;
+            if (was > 0) Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() => sv.ScrollToVerticalOffset(was)));
             if (r == null)
             {
                 var err = error?.Invoke();
@@ -102,7 +106,10 @@ namespace CloudAvailability
             }
             var hidden = s.StatsHiddenLibraries;
             var planNames = r.Included.SelectMany(t => t.Item2).GroupBy(n => n).OrderByDescending(g => g.Count()).Select(g => g.Key).ToList();
-            Toggles("Libraries", r.Libraries().Select(kv => kv.Key), hidden, 12, _ => Neutral);
+            // Each library keeps one colour (by library size, so filtering doesn't repaint them), from hues outside the RGB rule.
+            var libNames = r.Libraries().Select(kv => kv.Key).ToList();
+            libColour = libNames.Select((l, i) => (l, i)).ToDictionary(t => t.l, t => t.i < Others.Length ? new SolidColorBrush(Others[t.i]) : Grey);
+            Toggles("Libraries", libNames, hidden, 12, Lib);
             Toggles("Plans", planNames, s.StatsHiddenPlans, 4, Svc);
             if (planNames.Count > 0)
             {
@@ -136,7 +143,7 @@ namespace CloudAvailability
             if (Show("services") && services.Count > 0)
                 Rows(root, "Services", services.Select(kv => Tuple.Create(kv.Key, kv.Value, lib.Count)), Svc, true);
             var byLib = r.ByLibrary(chosen);
-            if (Show("libraries")) Rows(root, "Libraries", byLib, _ => Neutral, false);
+            if (Show("libraries")) Rows(root, "Libraries", byLib, Lib, true);
 
             var all = r.Everything(chosen, plan => !s.StatsHiddenPlans.Contains(plan));
             // Per service: (your games, games your plans include that you don't own), biggest first.
@@ -148,7 +155,7 @@ namespace CloudAvailability
             if (Show("treemap") && per.Count > 0) Treemap(root, per);
             if (Show("pie_included") && per.Any(t => t.inc > 0)) Pie(root, "Plan games by service", per.Select(t => (t.s, t.inc)), total: false, nameColour: Svc);
             if (Show("flow")) Flow(root, r.Rows.Where(chosen).ToList());
-            if (Show("pie_library") && byLib.Any(t => t.Item2 > 0)) Pie(root, "Streamable games by library", byLib.Select(t => (t.Item1, t.Item2)));
+            if (Show("pie_library") && byLib.Any(t => t.Item2 > 0)) Pie(root, "Streamable games by library", byLib.Select(t => (t.Item1, t.Item2)), nameColour: Lib);
             if (Show("venn")) Venn(root, all, r.Libraries().Select(kv => kv.Key).Where(l => !hidden.Contains(l)).ToList(), per.Select(t => t.s).ToList());
 
             if (r.Errors.Count > 0)
@@ -157,6 +164,8 @@ namespace CloudAvailability
 
         // The RGB rule: a service name's colour says what it needs (red: own the game, green: either, blue: plan games only).
         private SolidColorBrush Svc(string name) => Rgb.ByName(name, s) ?? Neutral;
+        private Dictionary<string, SolidColorBrush> libColour = new Dictionary<string, SolidColorBrush>();
+        private SolidColorBrush Lib(string name) => libColour.TryGetValue(name, out var b) ? b : Neutral;
 
         // ---------- Charts ----------
 
@@ -303,7 +312,7 @@ namespace CloudAvailability
             {
                 picked = picked == node ? null : node;
                 foreach (var b in bands)
-                    b.path.Fill = picked == null ? Band : b.lib == picked ? Fade(Neutral) : b.svc == picked ? Fade(Svc(b.svc)) : Faint;
+                    b.path.Fill = picked == null ? Band : b.lib == picked ? Fade(Lib(b.lib)) : b.svc == picked ? Fade(Svc(b.svc)) : Faint;
             }
             TextBlock Name(string text, double width, TextAlignment align, Brush colour = null)
             {
@@ -323,8 +332,8 @@ namespace CloudAvailability
             foreach (var l in left)
             {
                 leftTop[l] = y;
-                Place(canvas, Node(l, size[l] * k, Neutral, $"{l}: {size[l]} games"), x0, y);
-                Place(canvas, Name(l, x0 - 10, TextAlignment.Right), 0, y + size[l] * k / 2 - 9);
+                Place(canvas, Node(l, size[l] * k, Lib(l), $"{l}: {size[l]} games"), x0, y);
+                Place(canvas, Name(l, x0 - 10, TextAlignment.Right, Lib(l)), 0, y + size[l] * k / 2 - 9);
                 y += size[l] * k + pad;
             }
             var svcSize = right.ToDictionary(s => s, s => flows.Where(f => f.Key.svc == s).Sum(f => f.Value) * k);
@@ -367,11 +376,15 @@ namespace CloudAvailability
             var options = libs.Select(l => "lib:" + l).Concat(services.Select(x => "svc:" + x)).ToList();
             var saved = s.StatsVenn.Where(options.Contains).ToList();
             var keys = saved.Count >= 2 ? saved : services.Take(3).Select(x => "svc:" + x).ToList();
+            SolidColorBrush Own(string k) => k.StartsWith("lib:") ? Lib(k.Substring(4)) : Svc(k.Substring(4));
+            var circle = new List<Color>();
+            foreach (var k in keys)
+                circle.Add(circle.Contains(Own(k).Color) ? Others.First(o => !circle.Contains(o) && !keys.Any(q => Own(q).Color == o)) : Own(k).Color);
             var chips = new WrapPanel { Margin = new Thickness(0, 0, 0, 14) };
             foreach (var o in options)
             {
                 var i = keys.IndexOf(o);
-                chips.Children.Add(Chip(o.Substring(4), i >= 0, i >= 0 ? new SolidColorBrush(Others[i]) : Accent, offText: o.StartsWith("svc:") ? Svc(o.Substring(4)) : null, toggle: () =>
+                chips.Children.Add(Chip(o.Substring(4), i >= 0, i >= 0 ? new SolidColorBrush(circle[i]) : Accent, offText: Own(o), toggle: () =>
                 {
                     var next = keys.ToList();
                     if (!next.Remove(o)) { next.Add(o); if (next.Count > 3) next.RemoveAt(0); }  // a 4th pick replaces the oldest
@@ -390,7 +403,7 @@ namespace CloudAvailability
             var canvas = new Canvas { Width = W, Height = three ? 380 : 260, Margin = new Thickness(0, 0, 0, 8) };
             for (var i = 0; i < picked.Count; i++)
             {
-                var c = Others[i];
+                var c = circle[i];
                 var p = At(centres[i].Item1, centres[i].Item2);
                 Place(canvas, new Ellipse { Width = 2 * u, Height = 2 * u, Fill = new SolidColorBrush(Color.FromArgb(0x48, c.R, c.G, c.B)), Stroke = new SolidColorBrush(c), StrokeThickness = 2, IsHitTestVisible = false }, p.X - u, p.Y - u);
             }
@@ -409,7 +422,7 @@ namespace CloudAvailability
             for (var i = 0; i < picked.Count; i++)
             {
                 var p = At(names[i].Item1, names[i].Item2);
-                Centre(canvas, new TextBlock { Text = picked[i], Foreground = keys[i].StartsWith("svc:") ? (Brush)Svc(picked[i]) : Dim }, p.X, p.Y);
+                Centre(canvas, new TextBlock { Text = picked[i], Foreground = Own(keys[i]) }, p.X, p.Y);
             }
             root.Children.Add(canvas);
             Gap(root);
@@ -502,7 +515,8 @@ namespace CloudAvailability
                 Cursor = Cursors.Hand, ToolTip = tip ?? (on ? "Leave out" : "Count"),
             };
             var t = new TextBlock { Text = text, Opacity = on || offText != null ? 1 : 0.6 };
-            if (on) t.Foreground = Brushes.White; else if (offText != null) t.Foreground = offText;
+            var light = 0.299 * colour.Color.R + 0.587 * colour.Color.G + 0.114 * colour.Color.B > 170;  // yellow and the like need dark text
+            if (on) t.Foreground = light ? new SolidColorBrush(C(0x1f2228)) : Brushes.White; else if (offText != null) t.Foreground = offText;
             c.Child = t;
             c.MouseLeftButtonUp += (_, __) => toggle();
             return c;
