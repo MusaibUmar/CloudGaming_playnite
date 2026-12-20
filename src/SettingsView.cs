@@ -57,6 +57,7 @@ namespace CloudAvailability
             Header("Advanced");
             Inline("Check every", "Settings.UpdateHours", 50, "hours");
             Check("Settings.CheckForUpdates", "Tell me about new versions");
+            ColoursSection();
             ChartsSection(Check("Settings.ShowStatsPage", "Statistics page in the sidebar (after a restart)"));
             // Cloud Dosage's and IGDB's terms: apps showing their data credit and link to them.
             var credit = new TextBlock { Margin = new Thickness(0, 12, 0, 0), Opacity = 0.7 };
@@ -92,6 +93,8 @@ namespace CloudAvailability
         {
             Header(title);
             Note("Drag ⠿ to reorder. Links and tags follow this order.");
+            key = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
+            panel.Children.Add(key);
             var included = new StackPanel();
             var own = new StackPanel();
             SubHeader("Included in your plan", "Using our Game Pass, PS Plus or Luna plugin? Turn that service off here.");
@@ -101,11 +104,20 @@ namespace CloudAvailability
             DataContextChanged += (_, __) => { lists = new[] { included, own }; FillServices(); };
         }
 
+        public static readonly (string Kind, string Text)[] Kinds = { ("own", "You own the game"), ("both", "Your games or the plan's"), ("plan", "Plan games only") };
+        private WrapPanel key;
         private StackPanel[] lists;
         private void FillServices()
         {
             if (Vm == null || lists == null) return;
             foreach (var l in lists) l.Children.Clear();
+            key.Children.Clear();
+            foreach (var (kind, text) in Kinds)
+            {
+                var b = new SolidColorBrush(Rgb.Parse(Rgb.Hex(kind, Vm.Settings)) ?? Colors.Gray);
+                key.Children.Add(new System.Windows.Shapes.Ellipse { Width = 9, Height = 9, Fill = b, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
+                key.Children.Add(new TextBlock { Text = text, Foreground = b, Margin = new Thickness(0, 0, 18, 0) });
+            }
             Vm.Choices.CollectionChanged -= OnReorder;
             Vm.Choices.CollectionChanged += OnReorder;
             foreach (var c in Vm.Choices) lists[c.Service.Own ? 1 : 0].Children.Add(ServiceRow(c));
@@ -164,6 +176,41 @@ namespace CloudAvailability
             };
         }
 
+        // The three RGB-rule colours: type a hex value or tap a swatch. Service names everywhere follow them.
+        private void ColoursSection()
+        {
+            Label("Colours");
+            var box = new StackPanel();
+            panel.Children.Add(box);
+            DataContextChanged += (_, __) =>
+            {
+                box.Children.Clear();
+                if (Vm == null) return;
+                foreach (var (kind, text) in Kinds)
+                {
+                    var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 3, 0, 3) };
+                    var label = new TextBlock { Text = text, Width = 180, VerticalAlignment = VerticalAlignment.Center };
+                    var hex = new TextBox { Width = 80, Padding = new Thickness(4, 2, 4, 2), Text = Rgb.Hex(kind, Vm.Settings), VerticalAlignment = VerticalAlignment.Center };
+                    void Paint() { if (Rgb.Parse(hex.Text) is Color col) label.Foreground = new SolidColorBrush(col); }
+                    hex.TextChanged += (_, ___) =>
+                    {
+                        var v = hex.Text.Trim();
+                        if (kind == "own") Vm.Settings.ColourOwn = v; else if (kind == "both") Vm.Settings.ColourBoth = v; else Vm.Settings.ColourPlan = v;
+                        Paint(); FillServices();
+                    };
+                    Paint();
+                    row.Children.Add(label); row.Children.Add(hex);
+                    foreach (var sw in Rgb.Swatches)
+                    {
+                        var dot = new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(9), Background = new SolidColorBrush(Rgb.Parse(sw).Value), Margin = new Thickness(8, 0, 0, 0), Cursor = Cursors.Hand, ToolTip = sw };
+                        dot.MouseLeftButtonUp += (_, ___) => hex.Text = sw;
+                        row.Children.Add(dot);
+                    }
+                    box.Children.Add(row);
+                }
+            };
+        }
+
         private UIElement ServiceRow(ServiceChoice c)
         {
             var grid = new Grid { DataContext = c };
@@ -173,7 +220,8 @@ namespace CloudAvailability
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             var handle = new TextBlock { Text = "⠿", FontSize = 16, Margin = new Thickness(2, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.SizeAll, Opacity = 0.6, ToolTip = "Drag to reorder" };
-            var on = new CheckBox { VerticalAlignment = VerticalAlignment.Center, Content = new TextBlock { Text = c.Name, FontWeight = FontWeights.SemiBold } };
+            var name = new TextBlock { Text = c.Name, FontWeight = FontWeights.SemiBold, Foreground = Rgb.Brush(c.Service.Code, Vm.Settings) };  // the RGB rule
+            var on = new CheckBox { VerticalAlignment = VerticalAlignment.Center, Content = name };
             on.SetBinding(ToggleButton.IsCheckedProperty, new Binding("On") { Mode = BindingMode.TwoWay });
             on.SetBinding(IsEnabledProperty, new Binding("Available"));
             var info = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Opacity = 0.65, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -197,6 +245,7 @@ namespace CloudAvailability
                 plan.SetBinding(ItemsControl.ItemsSourceProperty, new Binding(plans) { Source = Vm });
                 plan.SetBinding(Selector.SelectedValueProperty, new Binding(plans == "XboxPlans" ? "Settings.GamePassPlan" : plans == "LunaPlans" ? "Settings.LunaPlan" : "Settings.SoraPlan") { Source = Vm, Mode = BindingMode.TwoWay });
                 plan.SetBinding(IsEnabledProperty, new Binding("On"));
+                plan.SelectionChanged += (_, __) => name.Foreground = Rgb.Brush(c.Service.Code, Vm.Settings);  // Sora Pro is green, Standard blue
                 DockPanel.SetDock(plan, Dock.Right);
                 mid.Children.Add(plan);
             }

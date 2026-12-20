@@ -24,14 +24,17 @@ namespace CloudAvailability
             ("pie_included", "Plan games by service (pie)"),
             ("flow", "Libraries to services (flow)"),
             ("pie_library", "Streamable games by library (pie)"),
-            ("venn", "Overlap of your 3 biggest services"),
+            ("venn", "Overlap (pick any 3)"),
         };
 
         private double W = 600;  // the page width, set from the window on each fill
         private static readonly Color[] Cats = { C(0x338ced), C(0xe76624), C(0x00a888), C(0xd28e05), C(0xe24d8b), C(0x0aac23), C(0x9887ef), C(0xeb6263) };
+        // Hues outside the RGB rule, for things that aren't services (Venn circles, library slices), so red, green and blue keep their meaning.
+        private static readonly Color[] Others = { C(0xf76b15), C(0x8e4ec6), C(0xffc53d), C(0xd6409f), C(0xa18072), C(0x6e7781), C(0x5b5bd6), C(0x9c9c9c) };
         private static readonly SolidColorBrush Accent = new SolidColorBrush(Cats[0]);
         private static readonly SolidColorBrush Aqua = new SolidColorBrush(Cats[2]);
         private static readonly SolidColorBrush Grey = new SolidColorBrush(C(0x6b6b6b));
+        private static readonly SolidColorBrush Neutral = new SolidColorBrush(C(0x6e7781));  // libraries and totals: no RGB meaning
         private static readonly Brush Track = new SolidColorBrush(Color.FromArgb(0x26, 0x80, 0x80, 0x80));
         private static readonly Brush Dim = new SolidColorBrush(Color.FromArgb(0xA0, 0x90, 0x90, 0x90));
         private static readonly Brush Line = new SolidColorBrush(Color.FromArgb(0x50, 0x80, 0x80, 0x80));
@@ -87,20 +90,31 @@ namespace CloudAvailability
             }
 
             // Two rows of chips: which libraries and which plans count.
-            void Toggles(string title, IEnumerable<string> names, List<string> hidden, double below)
+            void Toggles(string title, IEnumerable<string> names, List<string> hidden, double below, Func<string, SolidColorBrush> colourOf)
             {
                 var list = names.ToList();
                 if (list.Count == 0) return;
                 Heading(root, title);
                 var pick = new WrapPanel { Margin = new Thickness(0, 0, 0, below) };
                 foreach (var name in list)
-                    pick.Children.Add(Chip(name, !hidden.Contains(name), Accent, () => { if (!hidden.Remove(name)) hidden.Add(name); save(); Fill(); }));
+                    pick.Children.Add(Chip(name, !hidden.Contains(name), colourOf(name), () => { if (!hidden.Remove(name)) hidden.Add(name); save(); Fill(); }));
                 root.Children.Add(pick);
             }
             var hidden = s.StatsHiddenLibraries;
             var planNames = r.Included.SelectMany(t => t.Item2).GroupBy(n => n).OrderByDescending(g => g.Count()).Select(g => g.Key).ToList();
-            Toggles("Libraries", r.Libraries().Select(kv => kv.Key), hidden, 12);
-            Toggles("Plans", planNames, s.StatsHiddenPlans, 0);
+            Toggles("Libraries", r.Libraries().Select(kv => kv.Key), hidden, 12, _ => Neutral);
+            Toggles("Plans", planNames, s.StatsHiddenPlans, 4, Svc);
+            if (planNames.Count > 0)
+            {
+                var key = new WrapPanel();
+                foreach (var (kind, text) in CloudSettingsView.Kinds)
+                {
+                    var b = new SolidColorBrush(Rgb.Parse(Rgb.Hex(kind, s)) ?? Colors.Gray);
+                    key.Children.Add(new Ellipse { Width = 8, Height = 8, Fill = b, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
+                    key.Children.Add(new TextBlock { Text = text, Foreground = b, FontSize = 11, Margin = new Thickness(0, 0, 16, 0) });
+                }
+                root.Children.Add(key);
+            }
             root.Children.Add(new Border { Height = 26 });
             Func<Row, bool> chosen = x => !hidden.Contains(x.From);
             var lib = r.Owned(chosen);
@@ -115,25 +129,24 @@ namespace CloudAvailability
                 hero.Inlines.Add(new Run("  / " + lib.Count) { FontSize = 22, Foreground = Dim });
                 root.Children.Add(hero);
                 root.Children.Add(Muted("of your games stream with your copy"));
-                root.Children.Add(Bar(new[] { (mine, (Brush)Accent) }, lib.Count, 8, new Thickness(0, 10, 0, 34)));
+                root.Children.Add(Bar(new[] { (mine, (Brush)Neutral) }, lib.Count, 8, new Thickness(0, 10, 0, 34)));
             }
 
             var services = Report.WithYourCopy(lib);
             if (Show("services") && services.Count > 0)
-                Rows(root, "Services", services.Select(kv => Tuple.Create(kv.Key, kv.Value, lib.Count)), Accent);
+                Rows(root, "Services", services.Select(kv => Tuple.Create(kv.Key, kv.Value, lib.Count)), Svc, true);
             var byLib = r.ByLibrary(chosen);
-            if (Show("libraries")) Rows(root, "Libraries", byLib, Aqua);
+            if (Show("libraries")) Rows(root, "Libraries", byLib, _ => Neutral, false);
 
             var all = r.Everything(chosen, plan => !s.StatsHiddenPlans.Contains(plan));
             // Per service: (your games, games your plans include that you don't own), biggest first.
             var per = all.SelectMany(p => p.Own.Concat(p.Plan)).Distinct()
                 .Select(s => (s, mine: all.Count(p => p.Mine && p.On(s)), inc: all.Count(p => !p.Mine && p.On(s))))
                 .OrderByDescending(t => t.mine + t.inc).ThenBy(t => t.s).ToList();
-            var colour = per.Select((t, i) => (t.s, i)).ToDictionary(t => t.s, t => t.i < Cats.Length ? new SolidColorBrush(Cats[t.i]) : Grey);  // colour follows the service
 
             if (Show("playable") && per.Count > 0) Playable(root, per);
-            if (Show("treemap") && per.Count > 0) Treemap(root, per, colour);
-            if (Show("pie_included") && per.Any(t => t.inc > 0)) Pie(root, "Plan games by service", per.Select(t => (t.s, t.inc)), total: false);
+            if (Show("treemap") && per.Count > 0) Treemap(root, per);
+            if (Show("pie_included") && per.Any(t => t.inc > 0)) Pie(root, "Plan games by service", per.Select(t => (t.s, t.inc)), total: false, nameColour: Svc);
             if (Show("flow")) Flow(root, r.Rows.Where(chosen).ToList());
             if (Show("pie_library") && byLib.Any(t => t.Item2 > 0)) Pie(root, "Streamable games by library", byLib.Select(t => (t.Item1, t.Item2)));
             if (Show("venn")) Venn(root, all, r.Libraries().Select(kv => kv.Key).Where(l => !hidden.Contains(l)).ToList(), per.Select(t => t.s).ToList());
@@ -142,16 +155,19 @@ namespace CloudAvailability
                 root.Children.Add(new TextBlock { Text = "Couldn't update: " + string.Join("; ", r.Errors) + ". " + Report.Unchanged, Foreground = Brushes.OrangeRed, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) });
         }
 
+        // The RGB rule: a service name's colour says what it needs (red: own the game, green: either, blue: plan games only).
+        private SolidColorBrush Svc(string name) => Rgb.ByName(name, s) ?? Neutral;
+
         // ---------- Charts ----------
 
         // name · n / of, and a thin bar, per row.
-        private void Rows(StackPanel root, string title, IEnumerable<Tuple<string, int, int>> rows, Brush colour)
+        private void Rows(StackPanel root, string title, IEnumerable<Tuple<string, int, int>> rows, Func<string, SolidColorBrush> colourOf, bool colourName)
         {
             Heading(root, title);
             foreach (var t in rows)
             {
-                root.Children.Add(NameCount(t.Item1, t.Item2.ToString(), " / " + t.Item3));
-                root.Children.Add(Bar(new[] { (t.Item2, colour) }, t.Item3, 4, new Thickness(0, 5, 0, 14)));
+                root.Children.Add(NameCount(t.Item1, t.Item2.ToString(), " / " + t.Item3, colourName ? colourOf(t.Item1) : null));
+                root.Children.Add(Bar(new[] { (t.Item2, (Brush)colourOf(t.Item1)) }, t.Item3, 4, new Thickness(0, 5, 0, 14)));
             }
             Gap(root);
         }
@@ -160,18 +176,19 @@ namespace CloudAvailability
         private void Playable(StackPanel root, List<(string s, int mine, int inc)> per)
         {
             Heading(root, "Everything you can play");
-            Legend(root, new[] { ("Your games", (Brush)Aqua), ("In your plans", Accent) });
+            Legend(root, new[] { ("Lighter part: your games", Dim) });
             var max = per.Max(t => t.mine + t.inc);
             foreach (var t in per)
             {
-                root.Children.Add(NameCount(t.s, (t.mine + t.inc).ToString("N0"), ""));
-                root.Children.Add(Bar(new[] { (t.mine, (Brush)Aqua), (t.inc, Accent) }, max, 6, new Thickness(0, 5, 0, 14), track: false));
+                var c = Svc(t.s);
+                root.Children.Add(NameCount(t.s, (t.mine + t.inc).ToString("N0"), "", c));
+                root.Children.Add(Bar(new[] { (t.mine, (Brush)new SolidColorBrush(Tint(c.Color))), (t.inc, c) }, max, 6, new Thickness(0, 5, 0, 14), track: false));
             }
             Gap(root);
         }
 
         // One block per service sized by what you can play there; its lighter part is your own games.
-        private void Treemap(StackPanel root, List<(string s, int mine, int inc)> per, Dictionary<string, SolidColorBrush> colour)
+        private void Treemap(StackPanel root, List<(string s, int mine, int inc)> per)
         {
             Heading(root, "Treemap");
             const double h = 340;
@@ -180,7 +197,7 @@ namespace CloudAvailability
             var rects = Squarify(items.Select(t => (double)(t.mine + t.inc)).ToList(), new Rect(0, 0, W, h));
             for (var i = 0; i < items.Count; i++)
             {
-                var t = items[i]; var rc = rects[i]; var col = colour[t.s].Color;
+                var t = items[i]; var rc = rects[i]; var col = Svc(t.s).Color;
                 if (rc.IsEmpty) continue;
                 var share = (double)t.mine / (t.mine + t.inc);
                 var wide = rc.Width >= rc.Height;
@@ -188,7 +205,7 @@ namespace CloudAvailability
                 var b = wide ? new Rect(rc.X + a.Width, rc.Y, rc.Width - a.Width, rc.Height) : new Rect(rc.X, rc.Y + a.Height, rc.Width, rc.Height - a.Height);
                 Block(canvas, a, new SolidColorBrush(Tint(col)), $"{t.s}: {t.mine:N0} of your games");
                 Block(canvas, b, new SolidColorBrush(col), $"{t.s}: {t.inc:N0} in your plans");
-                Place(canvas, new Rectangle { Width = rc.Width, Height = rc.Height, Stroke = Line, StrokeThickness = 1, IsHitTestVisible = false }, rc.X, rc.Y);
+                Place(canvas, new Rectangle { Width = rc.Width, Height = rc.Height, Stroke = new SolidColorBrush(Color.FromArgb(0x99, 0, 0, 0)), StrokeThickness = 2, IsHitTestVisible = false }, rc.X, rc.Y);  // blocks of one colour sit side by side
                 if (rc.Width > 70 && rc.Height > 34)
                 {
                     var label = new TextBlock { Foreground = Brushes.White, IsHitTestVisible = false, TextTrimming = TextTrimming.CharacterEllipsis, Width = rc.Width - 12 };
@@ -210,7 +227,8 @@ namespace CloudAvailability
         }
 
         // Donut with a legend; at most 8 slices (the rest fold into "Other"), never a slice of 0.
-        private void Pie(StackPanel root, string title, IEnumerable<(string name, int n)> values, bool total = true)
+        // Services: slices in the service's RGB colour, a shade lighter for each further service of that colour. Libraries: the other hues.
+        private void Pie(StackPanel root, string title, IEnumerable<(string name, int n)> values, bool total = true, Func<string, SolidColorBrush> nameColour = null)
         {
             Heading(root, title);
             var pairs = values.Where(p => p.n > 0).OrderByDescending(p => p.n).ToList();
@@ -226,7 +244,8 @@ namespace CloudAvailability
             {
                 var (name, n) = pairs[i];
                 var sweep = n / sum * 2 * Math.PI;
-                var fill = new SolidColorBrush(Cats[i]);
+                var fill = new SolidColorBrush(nameColour == null || name == "Other" ? Others[i]
+                    : Tint(nameColour(name).Color, Math.Min(0.6, 0.14 * pairs.Take(i).Count(q => nameColour(q.Item1).Color == nameColour(name).Color))));
                 canvas.Children.Add(new Path { Fill = fill, Data = Slice(r2, r2, r1, r2, a + gap, a + sweep - gap), ToolTip = $"{name}: {n:N0} ({Math.Round(100 * n / sum)}%)" });
                 a += sweep;
                 var g = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };
@@ -234,7 +253,9 @@ namespace CloudAvailability
                 var count = new TextBlock { Text = n.ToString("N0"), Foreground = Dim };
                 DockPanel.SetDock(dot, Dock.Left); DockPanel.SetDock(count, Dock.Right);
                 g.Children.Add(dot); g.Children.Add(count);
-                g.Children.Add(new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis });
+                var label = new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis };
+                if (nameColour != null && name != "Other") label.Foreground = nameColour(name);
+                g.Children.Add(label);
                 legend.Children.Add(g);
             }
             if (total) Centre(canvas, new TextBlock { Text = sum.ToString("N0"), FontSize = 26, FontWeight = FontWeights.Light }, r2, r2);  // off when a game can count in two slices
@@ -282,11 +303,12 @@ namespace CloudAvailability
             {
                 picked = picked == node ? null : node;
                 foreach (var b in bands)
-                    b.path.Fill = picked == null ? Band : b.lib == picked ? Fade(Aqua) : b.svc == picked ? Fade(Accent) : Faint;
+                    b.path.Fill = picked == null ? Band : b.lib == picked ? Fade(Neutral) : b.svc == picked ? Fade(Svc(b.svc)) : Faint;
             }
-            TextBlock Name(string text, double width, TextAlignment align)
+            TextBlock Name(string text, double width, TextAlignment align, Brush colour = null)
             {
                 var t = new TextBlock { Text = text, Width = width, TextAlignment = align, TextTrimming = TextTrimming.CharacterEllipsis, Cursor = Cursors.Hand };
+                if (colour != null) t.Foreground = colour;
                 t.MouseLeftButtonUp += (_, __) => Light(text);
                 return t;
             }
@@ -301,7 +323,7 @@ namespace CloudAvailability
             foreach (var l in left)
             {
                 leftTop[l] = y;
-                Place(canvas, Node(l, size[l] * k, Aqua, $"{l}: {size[l]} games"), x0, y);
+                Place(canvas, Node(l, size[l] * k, Neutral, $"{l}: {size[l]} games"), x0, y);
                 Place(canvas, Name(l, x0 - 10, TextAlignment.Right), 0, y + size[l] * k / 2 - 9);
                 y += size[l] * k + pad;
             }
@@ -310,8 +332,8 @@ namespace CloudAvailability
             foreach (var s in right)
             {
                 rightTop[s] = y;
-                Place(canvas, Node(s, svcSize[s], Accent, s), x1, y);
-                Place(canvas, Name(s, W - x1 - nodeW - 10, TextAlignment.Left), x1 + nodeW + 10, y + svcSize[s] / 2 - 9);
+                Place(canvas, Node(s, svcSize[s], Svc(s), s), x1, y);
+                Place(canvas, Name(s, W - x1 - nodeW - 10, TextAlignment.Left, Svc(s)), x1 + nodeW + 10, y + svcSize[s] / 2 - 9);
                 y += svcSize[s] + pad;
             }
             // Bands start at the top of each library's bar (the rest stays empty) and stack up on each service in library order.
@@ -349,12 +371,12 @@ namespace CloudAvailability
             foreach (var o in options)
             {
                 var i = keys.IndexOf(o);
-                chips.Children.Add(Chip(o.Substring(4), i >= 0, i >= 0 ? new SolidColorBrush(Cats[i]) : Accent, () =>
+                chips.Children.Add(Chip(o.Substring(4), i >= 0, i >= 0 ? new SolidColorBrush(Others[i]) : Accent, offText: o.StartsWith("svc:") ? Svc(o.Substring(4)) : null, toggle: () =>
                 {
                     var next = keys.ToList();
                     if (!next.Remove(o)) { next.Add(o); if (next.Count > 3) next.RemoveAt(0); }  // a 4th pick replaces the oldest
                     s.StatsVenn = next; save(); Fill();
-                }, "Pick up to 3"));
+                }, tip: "Pick up to 3"));
             }
             root.Children.Add(chips);
             if (keys.Count < 2) { root.Children.Add(Muted("Pick 2 or 3 to compare.")); Gap(root); return; }
@@ -368,7 +390,7 @@ namespace CloudAvailability
             var canvas = new Canvas { Width = W, Height = three ? 380 : 260, Margin = new Thickness(0, 0, 0, 8) };
             for (var i = 0; i < picked.Count; i++)
             {
-                var c = Cats[i];
+                var c = Others[i];
                 var p = At(centres[i].Item1, centres[i].Item2);
                 Place(canvas, new Ellipse { Width = 2 * u, Height = 2 * u, Fill = new SolidColorBrush(Color.FromArgb(0x48, c.R, c.G, c.B)), Stroke = new SolidColorBrush(c), StrokeThickness = 2, IsHitTestVisible = false }, p.X - u, p.Y - u);
             }
@@ -387,7 +409,7 @@ namespace CloudAvailability
             for (var i = 0; i < picked.Count; i++)
             {
                 var p = At(names[i].Item1, names[i].Item2);
-                Centre(canvas, new TextBlock { Text = picked[i], Foreground = Dim }, p.X, p.Y);
+                Centre(canvas, new TextBlock { Text = picked[i], Foreground = keys[i].StartsWith("svc:") ? (Brush)Svc(picked[i]) : Dim }, p.X, p.Y);
             }
             root.Children.Add(canvas);
             Gap(root);
@@ -427,12 +449,14 @@ namespace CloudAvailability
             return res;
         }
 
-        private static Grid NameCount(string name, string count, string of)
+        private static Grid NameCount(string name, string count, string of, Brush nameColour = null)
         {
             var g = new Grid();
             g.ColumnDefinitions.Add(new ColumnDefinition());
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            g.Children.Add(new TextBlock { Text = name, FontSize = 14, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = name });
+            var label = new TextBlock { Text = name, FontSize = 14, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = name };
+            if (nameColour != null) label.Foreground = nameColour;
+            g.Children.Add(label);
             var n = new TextBlock();
             n.Inlines.Add(new Run(count) { FontSize = 14 });
             if (of.Length > 0) n.Inlines.Add(new Run(of) { Foreground = Dim });
@@ -469,7 +493,7 @@ namespace CloudAvailability
         }
 
         // A rounded toggle: filled when on, outlined when off.
-        private static Border Chip(string text, bool on, SolidColorBrush colour, Action toggle, string tip = null)
+        private static Border Chip(string text, bool on, SolidColorBrush colour, Action toggle, string tip = null, Brush offText = null)
         {
             var c = new Border
             {
@@ -477,8 +501,8 @@ namespace CloudAvailability
                 BorderThickness = new Thickness(1), BorderBrush = on ? colour : Line, Background = on ? colour : Brushes.Transparent,
                 Cursor = Cursors.Hand, ToolTip = tip ?? (on ? "Leave out" : "Count"),
             };
-            var t = new TextBlock { Text = text, Opacity = on ? 1 : 0.6 };
-            if (on) t.Foreground = Brushes.White;
+            var t = new TextBlock { Text = text, Opacity = on || offText != null ? 1 : 0.6 };
+            if (on) t.Foreground = Brushes.White; else if (offText != null) t.Foreground = offText;
             c.Child = t;
             c.MouseLeftButtonUp += (_, __) => toggle();
             return c;

@@ -8,6 +8,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Media;
 
 namespace CloudAvailability
 {
@@ -47,6 +48,10 @@ namespace CloudAvailability
         public bool Quiet { get; set; } = true;
 
         public bool ShowStatsPage { get; set; } = true;         // the "Cloud Games Statistics" sidebar page
+        // The RGB rule: a service's name is coloured by what it needs. Red: you own the game. Green: your games or its plan's. Blue: its plan's games only.
+        public string ColourOwn { get; set; } = Rgb.Own;
+        public string ColourBoth { get; set; } = Rgb.Both;
+        public string ColourPlan { get; set; } = Rgb.Plan;
         public List<string> StatsHiddenCharts { get; set; } = new List<string>();  // charts unticked for that page (StatsView.Charts keys)
         public List<string> StatsHiddenPlans { get; set; } = new List<string>();   // plans unticked on the statistics screen
         public List<string> StatsVenn { get; set; } = new List<string>();          // Venn picks: "lib:Steam", "svc:GeForce Now"; empty = the 3 biggest services
@@ -80,6 +85,36 @@ namespace CloudAvailability
             return i >= 0 ? i : 100 + Service.All.FindIndex(x => x.Code == service);
         }
         public bool Alerts(string service) => !(MutedAlerts ?? new List<string>()).Contains(service);
+    }
+
+    // The RGB rule's colours, by service code (or by a name the statistics page shows).
+    public static class Rgb
+    {
+        public const string Own = "#E5484D", Both = "#30A46C", Plan = "#3D8EDB";
+        public static readonly string[] Swatches = { "#E5484D", "#F76B15", "#FFC53D", "#30A46C", "#12A594", "#3D8EDB", "#8E4EC6", "#D6409F" };
+
+        // own | both | plan. Sora is "both" only on its Pro plan; Xbox and PlayStation also stream copies you own.
+        public static string Kind(string code, CloudSettings s) =>
+            Service.All.FirstOrDefault(x => x.Code == code)?.Own == true ? "own"
+            : code == "xbox" || code == "playstation" || code == "sora" && s.SoraPro ? "both" : "plan";
+
+        public static string Hex(string kind, CloudSettings s) => kind == "own" ? s.ColourOwn : kind == "both" ? s.ColourBoth : s.ColourPlan;
+        public static Color? Parse(string hex)
+        {
+            if (!Regex.IsMatch(hex ?? "", "^#?[0-9A-Fa-f]{6}$")) return null;
+            var v = Convert.ToInt32(hex.TrimStart('#'), 16);
+            return Color.FromRgb((byte)(v >> 16), (byte)(v >> 8), (byte)v);
+        }
+        public static SolidColorBrush Brush(string code, CloudSettings s)
+        {
+            var kind = Kind(code, s);
+            return new SolidColorBrush(Parse(Hex(kind, s)) ?? Parse(kind == "own" ? Own : kind == "both" ? Both : Plan).Value);
+        }
+
+        // Names the statistics page shows ("GeForce Now", "Sora Stream Pro", "PlayStation Cloud") back to service codes; filled by Report.Name.
+        // shortcut: a process-wide map; fine while one name never means two services.
+        public static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> Codes = new System.Collections.Concurrent.ConcurrentDictionary<string, string>();
+        public static SolidColorBrush ByName(string name, CloudSettings s) => Codes.TryGetValue(name ?? "", out var code) ? Brush(code, s) : null;
     }
 
     public class Service
@@ -289,6 +324,9 @@ namespace CloudAvailability
             if (!Countries.Any(kv => kv.Key == Country)) errors.Add("Pick your country.");
             if (!string.IsNullOrWhiteSpace(Settings.CloudIndexPath) && !File.Exists(Settings.CloudIndexPath))
                 errors.Add("Cloud index file not found. Clear the path to use the online copy.");
+            var colours = new[] { Settings.ColourOwn, Settings.ColourBoth, Settings.ColourPlan };
+            if (colours.Any(c => Rgb.Parse(c) == null)) errors.Add("Colours must look like #3D8EDB.");
+            else if (colours.Select(c => c.TrimStart('#').ToUpperInvariant()).Distinct().Count() < 3) errors.Add("Pick 3 different colours.");
             if (Settings.UpdateHours < 1 || Settings.UpdateHours > 168) errors.Add("Update interval must be 1–168 hours.");
             foreach (var u in new[] { Settings.SubsApiUrl, Settings.LunaApiUrl, Settings.CloudApiUrl })
                 if (!(u ?? "").StartsWith("https://")) errors.Add("API URLs must start with https://");

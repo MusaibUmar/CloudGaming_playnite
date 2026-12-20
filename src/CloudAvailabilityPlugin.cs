@@ -602,7 +602,12 @@ namespace CloudAvailability
         public int CatalogTitles;
         public DateTime At = DateTime.Now;
 
-        public static string Name(Offer o) => CloudAvailabilityPlugin.TagNames(new List<Offer> { o }, DateTime.Today).First();
+        public static string Name(Offer o)
+        {
+            var n = CloudAvailabilityPlugin.TagNames(new List<Offer> { o }, DateTime.Today).First();
+            Rgb.Codes[n] = o.Service;
+            return n;
+        }
 
         private static List<KeyValuePair<string, int>> Tally(IEnumerable<IEnumerable<Offer>> perGame) => perGame
             .SelectMany(offers => offers.Select(Name).Distinct())
