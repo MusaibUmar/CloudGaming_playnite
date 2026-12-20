@@ -34,7 +34,7 @@ static class Render
         rep.Rows[rep.Rows.Count - 1].Store = "playstation";
         foreach (var t in new[] { "Cyberpunk 2077", "Hollow Knight" })
             rep.Rows.Add(new Func<Row, Row>(r => { r.Store = "gog"; return r; })(Row.Make("gog" + t, t, "GOG", null, cat.Find(t, null), new HashSet<string> { "gog" })));
-        Save(new StatsView(() => rep, () => { }), 700, 3600, Path.Combine(a[0], "stats.png"), dark: true);
+        Save(new StatsView(() => rep, () => { }), 1100, 3400, Path.Combine(a[0], "stats.png"), dark: true);
 
         // Dark theme, like Playnite's default: the theme's TextBrush must reach every text.
         var vm = new CloudSettingsViewModel(null);

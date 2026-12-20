@@ -141,9 +141,7 @@ namespace CloudAvailability
                 Title = "Cloud Games Statistics",
                 Type = SiderbarItemType.View,
                 Icon = new TextBlock { Text = "☁", FontSize = 22, FontFamily = new System.Windows.Media.FontFamily("Segoe UI Symbol") },
-                Opened = () => new StatsView(() => LastReport, () => UpdateWithProgress(showSummary: false), () => LastError,
-                                             () => S.StatsHiddenLibraries ?? (S.StatsHiddenLibraries = new List<string>()), () => SavePluginSettings(S),
-                                             () => S.StatsHiddenCharts ?? new List<string>()),
+                Opened = () => new StatsView(() => LastReport, () => UpdateWithProgress(showSummary: false), () => LastError, S, () => SavePluginSettings(S)),
             };
         }
 
@@ -650,7 +648,7 @@ namespace CloudAvailability
             public bool Mine => Libs.Count > 0;
             public bool On(string service) => Own.Contains(service) || Plan.Contains(service);
         }
-        public List<Playable> Everything(Func<Row, bool> include = null)
+        public List<Playable> Everything(Func<Row, bool> include = null, Func<string, bool> plan = null)
         {
             var all = new Dictionary<string, Playable>();
             Playable At(string title, string key)
@@ -661,7 +659,7 @@ namespace CloudAvailability
             }
             foreach (var r in Rows.Where(r => include == null || include(r))) At(r.Title, r.Key).Libs.Add(r.From);
             foreach (var g in Owned(include)) At(g.Title, g.Title).Own.UnionWith(g.Cloud.Where(g.Streams).Select(Name));
-            foreach (var t in Included) At(t.Item1, t.Item1).Plan.UnionWith(t.Item2);
+            foreach (var t in Included) At(t.Item1, t.Item1).Plan.UnionWith(t.Item2.Where(n => plan == null || plan(n)));
             return all.Values.Where(p => p.Mine || p.Plan.Count > 0).ToList();
         }
 

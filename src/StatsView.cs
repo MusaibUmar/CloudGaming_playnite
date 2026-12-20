@@ -27,7 +27,7 @@ namespace CloudAvailability
             ("venn", "Overlap of your 3 biggest services"),
         };
 
-        private const double W = 600;
+        private double W = 600;  // the page width, set from the window on each fill
         private static readonly Color[] Cats = { C(0x338ced), C(0xe76624), C(0x00a888), C(0xd28e05), C(0xe24d8b), C(0x0aac23), C(0x9887ef), C(0xeb6263) };
         private static readonly SolidColorBrush Accent = new SolidColorBrush(Cats[0]);
         private static readonly SolidColorBrush Aqua = new SolidColorBrush(Cats[2]);
@@ -40,19 +40,22 @@ namespace CloudAvailability
         private readonly Func<Report> get;
         private readonly Action update;
         private readonly Func<string> error;
-        private readonly Func<List<string>> hiddenList;  // libraries left out, kept in the plugin's settings
-        private readonly Func<List<string>> hiddenCharts;
+        private readonly CloudSettings s;  // the plugin's live settings: libraries and plans left out, charts, Venn picks
         private readonly Action save;
         private readonly System.Windows.Threading.DispatcherTimer wait = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
 
-        public StatsView(Func<Report> get, Action update, Func<string> error = null, Func<List<string>> hiddenList = null, Action save = null, Func<List<string>> hiddenCharts = null)
+        public StatsView(Func<Report> get, Action update, Func<string> error = null, CloudSettings settings = null, Action save = null)
         {
-            this.get = get; this.update = update; this.error = error; this.save = save;
-            var mine = new List<string>();
-            this.hiddenList = hiddenList ?? (() => mine);
-            this.hiddenCharts = hiddenCharts ?? (() => new List<string>());
+            this.get = get; this.update = update; this.error = error; this.save = save ?? (() => { });
+            s = settings ?? new CloudSettings();
+            if (s.StatsHiddenLibraries == null) s.StatsHiddenLibraries = new List<string>();  // old saves
+            if (s.StatsHiddenPlans == null) s.StatsHiddenPlans = new List<string>();
+            if (s.StatsHiddenCharts == null) s.StatsHiddenCharts = new List<string>();
+            if (s.StatsVenn == null) s.StatsVenn = new List<string>();
             wait.Tick += (_, __) => { if (get() != null) { wait.Stop(); Fill(); } };  // the first check finishes in the background
             Unloaded += (_, __) => wait.Stop();
+            // Use the whole width: redraw when the page gets noticeably wider or narrower.
+            SizeChanged += (_, e) => { if (Math.Abs(PageWidth(e.NewSize.Width) - W) > 24) Fill(); };
             SetResourceReference(TextElement.ForegroundProperty, "TextBrush");
             Fill();
         }
@@ -60,6 +63,7 @@ namespace CloudAvailability
         private void Fill()
         {
             var r = get();
+            W = PageWidth(ActualWidth);
             var root = new StackPanel { Margin = new Thickness(32, 20, 32, 28), Width = W, HorizontalAlignment = HorizontalAlignment.Left };
             var head = new DockPanel { Margin = new Thickness(0, 0, 0, 18), LastChildFill = true };
             if (update != null)
@@ -82,23 +86,26 @@ namespace CloudAvailability
                 return;
             }
 
-            var libs = r.Libraries();
-            var hidden = hiddenList();
-            var pick = new WrapPanel { Margin = new Thickness(0, 0, 0, 26) };
-            foreach (var kv in libs)
+            // Two rows of chips: which libraries and which plans count.
+            void Toggles(string title, IEnumerable<string> names, List<string> hidden, double below)
             {
-                var name = kv.Key;
-                pick.Children.Add(Chip(name, !hidden.Contains(name), () =>
-                {
-                    if (!hidden.Remove(name)) hidden.Add(name);
-                    save?.Invoke(); Fill();
-                }));
+                var list = names.ToList();
+                if (list.Count == 0) return;
+                Heading(root, title);
+                var pick = new WrapPanel { Margin = new Thickness(0, 0, 0, below) };
+                foreach (var name in list)
+                    pick.Children.Add(Chip(name, !hidden.Contains(name), Accent, () => { if (!hidden.Remove(name)) hidden.Add(name); save(); Fill(); }));
+                root.Children.Add(pick);
             }
-            root.Children.Add(pick);
+            var hidden = s.StatsHiddenLibraries;
+            var planNames = r.Included.SelectMany(t => t.Item2).GroupBy(n => n).OrderByDescending(g => g.Count()).Select(g => g.Key).ToList();
+            Toggles("Libraries", r.Libraries().Select(kv => kv.Key), hidden, 12);
+            Toggles("Plans", planNames, s.StatsHiddenPlans, 0);
+            root.Children.Add(new Border { Height = 26 });
             Func<Row, bool> chosen = x => !hidden.Contains(x.From);
             var lib = r.Owned(chosen);
             var mine = lib.Count(g => g.Cloud.Any(g.Streams));
-            var off = new HashSet<string>(hiddenCharts());
+            var off = new HashSet<string>(s.StatsHiddenCharts);
             bool Show(string key) => !off.Contains(key);
 
             if (Show("headline"))
@@ -117,7 +124,7 @@ namespace CloudAvailability
             var byLib = r.ByLibrary(chosen);
             if (Show("libraries")) Rows(root, "Libraries", byLib, Aqua);
 
-            var all = r.Everything(chosen);
+            var all = r.Everything(chosen, plan => !s.StatsHiddenPlans.Contains(plan));
             // Per service: (your games, games your plans include that you don't own), biggest first.
             var per = all.SelectMany(p => p.Own.Concat(p.Plan)).Distinct()
                 .Select(s => (s, mine: all.Count(p => p.Mine && p.On(s)), inc: all.Count(p => !p.Mine && p.On(s))))
@@ -129,7 +136,7 @@ namespace CloudAvailability
             if (Show("pie_included") && per.Any(t => t.inc > 0)) Pie(root, "Plan games by service", per.Select(t => (t.s, t.inc)), total: false);
             if (Show("flow")) Flow(root, r.Rows.Where(chosen).ToList());
             if (Show("pie_library") && byLib.Any(t => t.Item2 > 0)) Pie(root, "Streamable games by library", byLib.Select(t => (t.Item1, t.Item2)));
-            if (Show("venn") && per.Count >= 2) Venn(root, all, per.Take(3).Select(t => t.s).ToList(), colour);
+            if (Show("venn")) Venn(root, all, r.Libraries().Select(kv => kv.Key).Where(l => !hidden.Contains(l)).ToList(), per.Select(t => t.s).ToList());
 
             if (r.Errors.Count > 0)
                 root.Children.Add(new TextBlock { Text = "Couldn't update: " + string.Join("; ", r.Errors) + ". " + Report.Unchanged, Foreground = Brushes.OrangeRed, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) });
@@ -138,7 +145,7 @@ namespace CloudAvailability
         // ---------- Charts ----------
 
         // name · n / of, and a thin bar, per row.
-        private static void Rows(StackPanel root, string title, IEnumerable<Tuple<string, int, int>> rows, Brush colour)
+        private void Rows(StackPanel root, string title, IEnumerable<Tuple<string, int, int>> rows, Brush colour)
         {
             Heading(root, title);
             foreach (var t in rows)
@@ -150,7 +157,7 @@ namespace CloudAvailability
         }
 
         // Per service: your games (green) and plan games you don't own (blue), on one scale.
-        private static void Playable(StackPanel root, List<(string s, int mine, int inc)> per)
+        private void Playable(StackPanel root, List<(string s, int mine, int inc)> per)
         {
             Heading(root, "Everything you can play");
             Legend(root, new[] { ("Your games", (Brush)Aqua), ("In your plans", Accent) });
@@ -164,7 +171,7 @@ namespace CloudAvailability
         }
 
         // One block per service sized by what you can play there; its lighter part is your own games.
-        private static void Treemap(StackPanel root, List<(string s, int mine, int inc)> per, Dictionary<string, SolidColorBrush> colour)
+        private void Treemap(StackPanel root, List<(string s, int mine, int inc)> per, Dictionary<string, SolidColorBrush> colour)
         {
             Heading(root, "Treemap");
             const double h = 340;
@@ -203,7 +210,7 @@ namespace CloudAvailability
         }
 
         // Donut with a legend; at most 8 slices (the rest fold into "Other"), never a slice of 0.
-        private static void Pie(StackPanel root, string title, IEnumerable<(string name, int n)> values, bool total = true)
+        private void Pie(StackPanel root, string title, IEnumerable<(string name, int n)> values, bool total = true)
         {
             Heading(root, title);
             var pairs = values.Where(p => p.n > 0).OrderByDescending(p => p.n).ToList();
@@ -214,7 +221,7 @@ namespace CloudAvailability
             var canvas = new Canvas { Width = size, Height = size };
             var a = -Math.PI / 2;
             var gap = pairs.Count > 1 ? 0.012 : 0;  // a sliver of background between slices
-            var legend = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(36, 0, 0, 0), Width = W - size - 36 };
+            var legend = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(36, 0, 0, 0), Width = Math.Min(320, W - size - 36) };
             for (var i = 0; i < pairs.Count; i++)
             {
                 var (name, n) = pairs[i];
@@ -251,7 +258,7 @@ namespace CloudAvailability
         // Libraries on the left, each bar all your games in it; bands go to the services that stream that copy.
         // The part of a bar with no band can't stream. A game on several services splits its band between them.
         // Tap a library or service to light up its bands; tap it again to clear.
-        private static void Flow(StackPanel root, List<Row> rows)
+        private void Flow(StackPanel root, List<Row> rows)
         {
             var flows = new Dictionary<(string lib, string svc), double>();
             var size = new Dictionary<string, int>();
@@ -265,7 +272,7 @@ namespace CloudAvailability
             Heading(root, "Libraries to services");
             var left = size.OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key).Select(kv => kv.Key).ToList();
             var right = flows.GroupBy(f => f.Key.svc).OrderByDescending(g => g.Sum(f => f.Value)).Select(g => g.Key).ToList();
-            const double pad = 16, nodeW = 12, x0 = 130, x1 = W - 140;
+            const double pad = 16, nodeW = 12, x0 = 130; var x1 = W - 140;
             var h = Math.Max(260, 30.0 * Math.Max(left.Count, right.Count));
             var k = (h - pad * (left.Count - 1)) / size.Values.Sum();
             var canvas = new Canvas { Width = W, Height = h, Margin = new Thickness(0, 0, 0, 8), Background = Brushes.Transparent };
@@ -330,19 +337,38 @@ namespace CloudAvailability
 
         private static Brush Fade(SolidColorBrush b) => new SolidColorBrush(Color.FromArgb(0xB3, b.Color.R, b.Color.G, b.Color.B));
 
-        // How the 2 or 3 biggest services share games; each region's number counts the games only there (hover for titles).
-        private static void Venn(StackPanel root, List<Report.Playable> all, List<string> picked, Dictionary<string, SolidColorBrush> colour)
+        // How 2 or 3 libraries or services the user picks share games; each region's number counts the games only there (hover for titles).
+        // Picks are saved as "lib:Steam" / "svc:GeForce Now"; with none saved yet, the 3 biggest services.
+        private void Venn(StackPanel root, List<Report.Playable> all, List<string> libs, List<string> services)
         {
             Heading(root, "Overlap");
-            const double u = 105, cx = W / 2, cy = 175;  // one unit = u pixels; y grows upward in units
+            var options = libs.Select(l => "lib:" + l).Concat(services.Select(x => "svc:" + x)).ToList();
+            var saved = s.StatsVenn.Where(options.Contains).ToList();
+            var keys = saved.Count >= 2 ? saved : services.Take(3).Select(x => "svc:" + x).ToList();
+            var chips = new WrapPanel { Margin = new Thickness(0, 0, 0, 14) };
+            foreach (var o in options)
+            {
+                var i = keys.IndexOf(o);
+                chips.Children.Add(Chip(o.Substring(4), i >= 0, i >= 0 ? new SolidColorBrush(Cats[i]) : Accent, () =>
+                {
+                    var next = keys.ToList();
+                    if (!next.Remove(o)) { next.Add(o); if (next.Count > 3) next.RemoveAt(0); }  // a 4th pick replaces the oldest
+                    s.StatsVenn = next; save(); Fill();
+                }, "Pick up to 3"));
+            }
+            root.Children.Add(chips);
+            if (keys.Count < 2) { root.Children.Add(Muted("Pick 2 or 3 to compare.")); Gap(root); return; }
+            var picked = keys.Select(k => k.Substring(4)).ToList();
+            bool In(Report.Playable p, string k) => k.StartsWith("lib:") ? p.Libs.Contains(k.Substring(4)) : p.On(k.Substring(4));
+            const double u = 105, cy = 175; var cx = W / 2;  // one unit = u pixels; y grows upward in units
             Point At(double x, double y) => new Point(cx + x * u, cy - y * u);
-            var sets = picked.Select(s => new HashSet<Report.Playable>(all.Where(p => p.On(s)))).ToList();
+            var sets = keys.Select(k => new HashSet<Report.Playable>(all.Where(p => In(p, k)))).ToList();
             var three = picked.Count == 3;
             var centres = three ? new[] { (-0.55, 0.3), (0.55, 0.3), (0.0, -0.6) } : new[] { (-0.55, 0.0), (0.55, 0.0) };
             var canvas = new Canvas { Width = W, Height = three ? 380 : 260, Margin = new Thickness(0, 0, 0, 8) };
             for (var i = 0; i < picked.Count; i++)
             {
-                var c = colour[picked[i]].Color;
+                var c = Cats[i];
                 var p = At(centres[i].Item1, centres[i].Item2);
                 Place(canvas, new Ellipse { Width = 2 * u, Height = 2 * u, Fill = new SolidColorBrush(Color.FromArgb(0x48, c.R, c.G, c.B)), Stroke = new SolidColorBrush(c), StrokeThickness = 2, IsHitTestVisible = false }, p.X - u, p.Y - u);
             }
@@ -415,7 +441,7 @@ namespace CloudAvailability
         }
 
         // Segments laid end to end on a track that stands for `of`.
-        private static Grid Bar(IEnumerable<(int n, Brush colour)> parts, int of, double height, Thickness margin, bool track = true)
+        private Grid Bar(IEnumerable<(int n, Brush colour)> parts, int of, double height, Thickness margin, bool track = true)
         {
             var bar = new Grid { Height = height, Margin = margin };
             if (track) bar.Children.Add(new Border { Background = Track, CornerRadius = new CornerRadius(height / 2) });
@@ -431,7 +457,7 @@ namespace CloudAvailability
             return bar;
         }
 
-        private static void Legend(StackPanel root, IEnumerable<(string name, Brush colour)> items)
+        private void Legend(StackPanel root, IEnumerable<(string name, Brush colour)> items)
         {
             var w = new WrapPanel { Margin = new Thickness(0, 0, 0, 12) };
             foreach (var (name, colour) in items)
@@ -442,14 +468,14 @@ namespace CloudAvailability
             root.Children.Add(w);
         }
 
-        // A rounded toggle: filled when the library counts, outlined when left out.
-        private static Border Chip(string text, bool on, Action toggle)
+        // A rounded toggle: filled when on, outlined when off.
+        private static Border Chip(string text, bool on, SolidColorBrush colour, Action toggle, string tip = null)
         {
             var c = new Border
             {
                 CornerRadius = new CornerRadius(14), Padding = new Thickness(12, 4, 12, 5), Margin = new Thickness(0, 0, 8, 8),
-                BorderThickness = new Thickness(1), BorderBrush = on ? Accent : Line, Background = on ? Accent : Brushes.Transparent,
-                Cursor = Cursors.Hand, ToolTip = on ? "Leave out" : "Count",
+                BorderThickness = new Thickness(1), BorderBrush = on ? colour : Line, Background = on ? colour : Brushes.Transparent,
+                Cursor = Cursors.Hand, ToolTip = tip ?? (on ? "Leave out" : "Count"),
             };
             var t = new TextBlock { Text = text, Opacity = on ? 1 : 0.6 };
             if (on) t.Foreground = Brushes.White;
@@ -468,6 +494,7 @@ namespace CloudAvailability
             e.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             Place(c, e, x - e.DesiredSize.Width / 2, y - e.DesiredSize.Height / 2);
         }
+        private static double PageWidth(double page) => Math.Max(520, (double.IsNaN(page) || page <= 0 ? 664 : page) - 64 - 20);  // margins and a scrollbar
         private static Color C(int rgb) => Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
         private static Color Tint(Color c, double k = 0.35) => Color.FromRgb((byte)(c.R + (255 - c.R) * k), (byte)(c.G + (255 - c.G) * k), (byte)(c.B + (255 - c.B) * k));
     }

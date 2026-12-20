@@ -48,6 +48,8 @@ namespace CloudAvailability
 
         public bool ShowStatsPage { get; set; } = true;         // the "Cloud Games Statistics" sidebar page
         public List<string> StatsHiddenCharts { get; set; } = new List<string>();  // charts unticked for that page (StatsView.Charts keys)
+        public List<string> StatsHiddenPlans { get; set; } = new List<string>();   // plans unticked on the statistics screen
+        public List<string> StatsVenn { get; set; } = new List<string>();          // Venn picks: "lib:Steam", "svc:GeForce Now"; empty = the 3 biggest services
 
         public bool SetupDone { get; set; } = false;            // first-start setup shown
         public bool CheckForUpdates { get; set; } = true;       // a GitHub release check once a day (quiet mode still shows nothing)
