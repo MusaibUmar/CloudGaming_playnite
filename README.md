@@ -1,51 +1,145 @@
-# ALL Cloud Gaming — Playnite add-on
+<div align="center">
 
-![Cloud Games Statistics](docs/stats.png)
+<img src="icon.png" width="96" alt="ALL Cloud Gaming icon">
 
-Two things in one add-on:
+# ALL Cloud Gaming
 
-1. **An "All Cloud Games" library** of the games your cloud subscriptions stream: one entry per game, even when several services have it. Play opens your top-ranked service in the browser, and the right-click menu has the others.
-2. **Tags and links on the games you own** for the cloud services that stream *your copy*: GeForce Now, Boosteroid, Nintendo Cloud, and Xbox / PlayStation cloud for copies from their stores.
+**Every cloud gaming service, inside your Playnite library.**
 
-| Service | Kind | Where the data comes from |
+See which of *your* games you can stream right now, and everything your subscriptions let you play, without opening ten websites.
+
+[**⬇ Download the latest release**](https://github.com/MusaibUmar/CloudGaming_playnite/releases/latest) · Free · No account or key needed
+
+<!-- SCREENSHOT: statistics page, full width (docs/stats.png) -->
+
+</div>
+
+---
+
+## Why you'll like it
+
+🎮 **Your games, streamable.** Your library is tagged with where each game streams *with the copy you already own*: GeForce Now, Boosteroid, Xbox Cloud Gaming, PlayStation Cloud and more.
+
+☁ **One library for all your subscriptions.** Game Pass, PS Plus Premium, Luna, Blacknut, Antstream, Sora Stream and JioGames, merged into one **Cloud Games** library. Each game appears once, even when three services have it. Press Play to start it in your browser on your favourite service.
+
+📊 **See it all at a glance.** A statistics page in the sidebar shows where your games stream, which library streams best, how your services overlap, and how much each plan really gives you.
+
+⏳ **Don't miss a game.** *Leaving soon* and *Coming soon* tags for Xbox, PlayStation and Luna, so you play it before it's gone.
+
+🌍 **Made for your country.** Pick where you live: services not sold there grey out, and catalogues follow your region.
+
+🔒 **Light and safe.** No logins, no keys, no tracking. It reads public game lists once a day and only touches its own tags and links.
+
+<!-- SCREENSHOT: library with Cloud Games entries and Play: tags (docs/library.png) -->
+
+## Services
+
+| | Service | What you get |
 |---|---|---|
-| Xbox Cloud Gaming | library: cloud games of your Game Pass plan (Essential / Premium / Ultimate), leaving dates, coming games | our public API (`brainlesswarrior…/gamepass/<CC>.json`) |
-| PlayStation Plus Premium | library: games that stream (Premium is the only plan that does), leaving dates, announced games | our public API (`…/psplus/<CC>.json`) |
-| Amazon Luna | library: games of your plan, Luna Standard (with Prime) or Luna Premium | our Luna API (`luna-api…/games?region=<CC>`) |
-| Blacknut, Antstream, Sora, JioGames | library | [Cloud Dosage](https://clouddosage.com/games), through our cloud gaming API (`cloudgaming…/index.json`) |
-| GeForce Now | your copy: the stores each game streams from | NVIDIA's games list (the API nvidia.com/geforce-now/games uses) |
-| Boosteroid | your copy: the stores each game streams from | Boosteroid's public games API (the one boosteroid.com/games uses) |
-| Nintendo Cloud, Xbox / PlayStation stream-your-own | your copy | Cloud Dosage |
-| Game details for the library | genres, themes, modes, description, cover, release date, developers, publishers | [IGDB](https://www.igdb.com), through our cloud gaming API (`cloudgaming…/igdb.json`) |
+| 🟢 | **Xbox Cloud Gaming** | Your Game Pass plan's cloud games (Essential, Premium or Ultimate) **plus** Xbox copies you own |
+| 🟢 | **PlayStation Plus Premium** | Every game Premium streams **plus** PlayStation copies you own |
+| 🟢 | **Sora Stream** | Its catalogue, and on Pro, the Steam, Epic and Battle.net games you own |
+| 🔵 | **Amazon Luna** | Luna Standard (with Prime) or Luna Premium |
+| 🔵 | **Blacknut**, **Antstream Arcade**, **JioGames Cloud** | Their full catalogues |
+| 🔴 | **GeForce Now** | The games you own on the stores it supports |
+| 🔴 | **Boosteroid** | The games you own on the stores it supports |
+| 🔴 | **Nintendo Cloud** | The games you own |
 
-What it does in Playnite:
-- **Tags**: library games get their services (`Play: Xbox Cloud Gaming`, `Play: Amazon Luna`, ...) plus `Play: Leaving soon` / `Play: Coming soon` for Xbox, PlayStation and Luna. Your own games get `Play: GeForce Now`, `Play: Boosteroid`, ...
-- **Links** `▶ Play on GeForce Now` … on the game page and in the right-click menu → *Where to play*.
-- **Alerts** (Playnite notifications, off by default): one of your games starts streaming with your copy somewhere.
-- **Cloud Games Statistics** (sidebar, ☁): how many of the games you own each cloud service streams *with your copy* (top 3 first), and per library; tick libraries to see their numbers alone. Xbox / PlayStation / Nintendo Cloud count only copies from that console's store; GeForce Now and Boosteroid use their own games lists for which stores each game supports.
-- A game that leaves every service is removed from the library, unless you've played it: then it stays, tagged `Play: Not streaming any more`.
-- If you use our Game Pass, PS Plus or Luna catalogue plugin, turn that service off here, or the games show twice. Games those plugins add never get tags or links.
+🔴 you need to own the game · 🟢 your own games **and** the plan's · 🔵 the plan's games only
 
-## Matching
-Steam games match Cloud Dosage by Steam app id (exact). Everything else matches by normalised title: case, accents, ™/®, bracketed bits and edition/platform suffixes ("Deluxe Edition", "PS4 & PS5", "(Windows Version)") are ignored; "Remastered", sequels and numbers are not. See `src/Matcher.cs`.
+The same colours run through the whole add-on, so you can always tell at a glance what a service needs. You can change them in settings.
 
-Cloud Dosage lists some services without a link; those are often out of date (Dec 2026 check: 43 of 107 Luna entries stale), so they're hidden unless you tick *Also count services … without a play link*. Its Luna list is ignored when our own Luna data is on.
+## Get started in a minute
 
-## Build and test
-```
-powershell -ExecutionPolicy Bypass -File .\build.ps1        # dist\*.pext
-powershell -ExecutionPolicy Bypass -File .\tests\run.ps1    # 20+ unit checks + a live run against the real data
-powershell -ExecutionPolicy Bypass -File .\tests\render.ps1 <dir> # statistics screen + settings page as PNGs, real data, no Playnite needed
-```
-Install by dragging `dist\*.pext` onto Playnite.
+1. **Download** the `.pext` file from the [latest release](https://github.com/MusaibUmar/CloudGaming_playnite/releases/latest).
+2. **Drag it onto Playnite** (or open it) and restart Playnite when asked.
+3. **Pick your country and services** in the setup window that opens.
 
-## Before publishing
-1. Cloud Dosage data: our daily copy is live and Cloud Dosage agreed to us re-serving it (Dec 2026), as long as we link back. The settings page and the Credits section below link to clouddosage.com. Keep both.
-2. IGDB: free use is for non-commercial projects, and the add-on credits IGDB.com on the settings page and below. Keep both.
-3. Releases: the add-on checks this repo's latest GitHub release once a day and tells the user when a newer version exists. To release, raise `Version` in `extension.yaml`, commit and push, then run `powershell -ExecutionPolicy Bypass -File .\release.ps1`. It builds and tests, publishes the `.pext` with its `.sha256` and the checksum in the notes, and checks the uploaded file.
+That's it. Your library is checked in the background, and the **Cloud Games** library fills in on its own.
 
-   **Checking a download:** `(Get-FileHash .\<file>.pext -Algorithm SHA256).Hash` must match the SHA-256 in the release notes.
+<!-- SCREENSHOT: setup window (docs/setup.png) -->
+
+## What you'll see in Playnite
+
+- **Tags** such as `Play: GeForce Now`, `Play: Xbox Cloud Gaming`, `Play: Leaving soon`. Filter or group your library by them.
+- **Play links** such as `▶ Play on GeForce Now` on the game page, and under *Where to play* in the right-click menu.
+- **A platform per service** in the Cloud Games library, such as *Amazon Luna* or *Blacknut (Standard)*, so you can group by it.
+- **Game details** for cloud games: cover, genres, description, developers and release date.
+- **Cloud Games Statistics** (☁ in the sidebar): headline numbers, per-service and per-library charts, a block chart, pie charts, a library-to-service flow chart and a Venn diagram. Pick which charts you want and drag them into your own order.
+- **Alerts** (optional, off by default): a notification when one of your games starts streaming somewhere.
+
+<!-- SCREENSHOT: settings page (docs/settings.png) -->
+
+## Good to know
+
+<details>
+<summary><b>Already use our Game Pass, PS Plus or Luna catalogue add-on?</b></summary>
+
+Turn that service off in this add-on's settings, or those games show up twice. Games added by those add-ons never get tags or links from this one.
+</details>
+
+<details>
+<summary><b>What happens to a game that leaves every service?</b></summary>
+
+It's removed from the Cloud Games library, unless you've played it. Then it stays, tagged `Play: Not streaming any more`, so your playtime isn't lost.
+</details>
+
+<details>
+<summary><b>How does it match my games to the services?</b></summary>
+
+Steam games match by their Steam id. Everything else matches by title, ignoring case, accents, ™/®, bracketed bits and edition or platform suffixes ("Deluxe Edition", "PS4 & PS5"). "Remastered", sequels and numbers count, so *Dark Souls* never matches *Dark Souls Remastered*. Stream-your-own services only count copies from a store they accept.
+</details>
+
+<details>
+<summary><b>Does it change anything else in my library?</b></summary>
+
+No. It only adds and removes its own tags and links. *Remove this plugin's tags and links* in the main menu takes them all off again.
+</details>
+
+<details>
+<summary><b>Where does the data come from?</b></summary>
+
+| Data | Source |
+|---|---|
+| Xbox Cloud Gaming, PS Plus Premium | Our daily copy of the official catalogues, by country |
+| Amazon Luna | Our daily copy of Luna's catalogue, by region |
+| Blacknut, Antstream, JioGames, Nintendo Cloud, Xbox/PlayStation stream-your-own | [Cloud Dosage](https://clouddosage.com/games) |
+| Sora Stream | Sora Stream's own game lists |
+| GeForce Now, Boosteroid | NVIDIA's and Boosteroid's public game lists |
+| Game details | [IGDB](https://www.igdb.com) |
+
+Everything is refreshed daily and served from our own API, so the add-on needs no keys.
+</details>
+
+<details>
+<summary><b>Is the download safe?</b></summary>
+
+Every release lists the file's SHA-256 checksum. To check yours in PowerShell, run `(Get-FileHash .\<file>.pext -Algorithm SHA256).Hash`. It must match the one in the release notes. The full source is in this repository.
+</details>
+
+## Feedback
+
+Found a game that's missing or matched wrong? Got an idea? [Open an issue](https://github.com/MusaibUmar/CloudGaming_playnite/issues). It helps a lot.
+
+If the add-on is useful to you, a ⭐ on this repository helps other Playnite users find it.
 
 ## Credits
 
-Cloud streaming data from [Cloud Dosage](https://clouddosage.com/games). Game details from [IGDB.com](https://www.igdb.com). GeForce Now and Boosteroid game lists from NVIDIA and Boosteroid.
+Cloud streaming data from [Cloud Dosage](https://clouddosage.com/games). Game details from [IGDB.com](https://www.igdb.com). GeForce Now and Boosteroid game lists from NVIDIA and Boosteroid. Not affiliated with any of the services listed.
+
+---
+
+<details>
+<summary><b>For developers</b></summary>
+
+```
+powershell -ExecutionPolicy Bypass -File .\build.ps1                # dist\*.pext
+powershell -ExecutionPolicy Bypass -File .\tests\run.ps1            # unit checks + a live run against the real data
+powershell -ExecutionPolicy Bypass -File .\tests\render.ps1 <dir>   # statistics, settings and setup as PNGs, no Playnite needed
+powershell -ExecutionPolicy Bypass -File .\tests\design.ps1 <dir>   # the design test cases, dark and light theme, with screenshots
+```
+
+**Releasing:** raise `Version` in `extension.yaml`, commit and push, then run `release.ps1`. It builds and tests, publishes the `.pext` with its `.sha256` and the checksum in the notes, and checks the uploaded file. The add-on looks for this repository's latest release once a day.
+
+**Data terms:** Cloud Dosage agreed to us re-serving their data with a link back, and IGDB is free for non-commercial use with credit. Keep the credits on the settings page and above.
+</details>
