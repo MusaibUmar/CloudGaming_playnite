@@ -43,7 +43,7 @@ namespace CloudAvailability
         private static readonly SolidColorBrush Owned = new SolidColorBrush(C(0xffc53d));  // a green service's games you own (yellow), beside its plan games in green
         private static readonly SolidColorBrush Neutral = new SolidColorBrush(C(0x6e7781));  // libraries and totals: no RGB meaning
         private static readonly Brush Track = new SolidColorBrush(Color.FromArgb(0x26, 0x80, 0x80, 0x80));
-        private static readonly Brush Dim = new SolidColorBrush(Color.FromArgb(0xA0, 0x90, 0x90, 0x90));
+        private static readonly Brush Dim = new SolidColorBrush(C(0x8a8a8a));  // muted text, still 3:1 or more on dark and light themes
         private static readonly Brush Line = new SolidColorBrush(Color.FromArgb(0x50, 0x80, 0x80, 0x80));
         private static readonly Brush Band = new SolidColorBrush(Color.FromArgb(0x40, 0x9c, 0x9c, 0x9c));
         private static readonly Brush Faint = new SolidColorBrush(Color.FromArgb(0x10, 0x9c, 0x9c, 0x9c));
@@ -68,11 +68,25 @@ namespace CloudAvailability
             SizeChanged += (_, e) => { if (Math.Abs(PageWidth(e.NewSize.Width) - W) > 24) Fill(); };
             SetResourceReference(TextElement.ForegroundProperty, "TextBrush");
             Fill();
+            Loaded += (_, __) => { if (Light() != light) Fill(); };  // the theme is only known once the page is in the window
+        }
+
+        // Light themes: coloured text (yellow, orange, light green...) darkened until it reads on white (3:1). Fills keep their colour.
+        private bool light;
+        private bool Light() => TryFindResource("TextBrush") is SolidColorBrush tb && 0.299 * tb.Color.R + 0.587 * tb.Color.G + 0.114 * tb.Color.B < 128;
+        private SolidColorBrush Ink(SolidColorBrush b)
+        {
+            if (!light || b == null) return b;
+            var c = b.Color;
+            double L(Color x) { double F(byte v) { var s = v / 255.0; return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4); } return 0.2126 * F(x.R) + 0.7152 * F(x.G) + 0.0722 * F(x.B); }
+            for (var i = 0; i < 12 && 1.05 / (L(c) + 0.05) < 3; i++) c = Color.FromRgb((byte)(c.R * 0.88), (byte)(c.G * 0.88), (byte)(c.B * 0.88));
+            return new SolidColorBrush(c);
         }
 
         private void Fill()
         {
             var r = get();
+            light = Light();
             W = PageWidth(ActualWidth);
             var root = new StackPanel { Margin = new Thickness(32, 20, 32, 28), Width = W, HorizontalAlignment = HorizontalAlignment.Left };
             var head = new DockPanel { Margin = new Thickness(0, 0, 0, 18), LastChildFill = true };
@@ -125,7 +139,7 @@ namespace CloudAvailability
                 {
                     var b = new SolidColorBrush(Rgb.Parse(Rgb.Hex(kind, s)) ?? Colors.Gray);
                     key.Children.Add(new Ellipse { Width = 8, Height = 8, Fill = b, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
-                    key.Children.Add(new TextBlock { Text = text, Foreground = b, FontSize = 11, Margin = new Thickness(0, 0, 16, 0) });
+                    key.Children.Add(new TextBlock { Text = text, Foreground = Ink(b), FontSize = 11, Margin = new Thickness(0, 0, 16, 0) });
                 }
                 root.Children.Add(key);
             }
@@ -184,7 +198,7 @@ namespace CloudAvailability
             ChartHead(root, key);
             foreach (var t in rows)
             {
-                root.Children.Add(NameCount(t.Item1, t.Item2.ToString(), " / " + t.Item3, colourName ? colourOf(t.Item1) : null));
+                root.Children.Add(NameCount(t.Item1, t.Item2.ToString(), " / " + t.Item3, colourName ? Ink(colourOf(t.Item1)) : null));
                 root.Children.Add(Bar(new[] { (t.Item2, (Brush)colourOf(t.Item1)) }, t.Item3, 4, new Thickness(0, 5, 0, 14)));
             }
             Gap(root);
@@ -199,7 +213,7 @@ namespace CloudAvailability
             foreach (var t in per)
             {
                 var c = Svc(t.s);
-                root.Children.Add(NameCount(t.s, (t.mine + t.inc).ToString("N0"), "", c));
+                root.Children.Add(NameCount(t.s, (t.mine + t.inc).ToString("N0"), "", Ink(c)));
                 var parts = Split(t.s) ? new[] { (t.mine, (Brush)Owned), (t.inc, c) } : new[] { (t.mine + t.inc, (Brush)c) };
                 root.Children.Add(Bar(parts, max, 6, new Thickness(0, 5, 0, 14), track: false));
             }
@@ -274,7 +288,7 @@ namespace CloudAvailability
                 DockPanel.SetDock(dot, Dock.Left); DockPanel.SetDock(count, Dock.Right);
                 g.Children.Add(dot); g.Children.Add(count);
                 var label = new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis };
-                if (nameColour != null && name != "Other") label.Foreground = nameColour(name);
+                if (nameColour != null && name != "Other") label.Foreground = Ink(nameColour(name));
                 g.Children.Add(label);
                 legend.Children.Add(g);
             }
@@ -328,7 +342,7 @@ namespace CloudAvailability
             TextBlock Name(string text, double width, TextAlignment align, Brush colour = null)
             {
                 var t = new TextBlock { Text = text, Width = width, TextAlignment = align, TextTrimming = TextTrimming.CharacterEllipsis, Cursor = Cursors.Hand };
-                if (colour != null) t.Foreground = colour;
+                if (colour != null) t.Foreground = Ink(colour as SolidColorBrush) ?? colour;
                 t.MouseLeftButtonUp += (_, __) => Light(text);
                 return t;
             }
@@ -386,7 +400,7 @@ namespace CloudAvailability
             ChartHead(root, "venn");
             var options = libs.Select(l => "lib:" + l).Concat(services.Select(x => "svc:" + x)).ToList();
             var saved = s.StatsVenn.Where(options.Contains).ToList();
-            var keys = saved.Count >= 2 ? saved : services.Take(3).Select(x => "svc:" + x).ToList();
+            var keys = saved.Count > 0 ? saved : services.Take(3).Select(x => "svc:" + x).ToList();
             SolidColorBrush Own(string k) => k.StartsWith("lib:") ? Lib(k.Substring(4)) : Svc(k.Substring(4));
             var circle = new List<Color>();
             foreach (var k in keys)
@@ -395,7 +409,7 @@ namespace CloudAvailability
             foreach (var o in options)
             {
                 var i = keys.IndexOf(o);
-                chips.Children.Add(Chip(o.Substring(4), i >= 0, i >= 0 ? new SolidColorBrush(circle[i]) : Accent, offText: Own(o), toggle: () =>
+                chips.Children.Add(Chip(o.Substring(4), i >= 0, i >= 0 ? new SolidColorBrush(circle[i]) : Accent, offText: Ink(Own(o)), toggle: () =>
                 {
                     var next = keys.ToList();
                     if (!next.Remove(o)) { next.Add(o); if (next.Count > 3) next.RemoveAt(0); }  // a 4th pick replaces the oldest
@@ -433,7 +447,7 @@ namespace CloudAvailability
             for (var i = 0; i < picked.Count; i++)
             {
                 var p = At(names[i].Item1, names[i].Item2);
-                Centre(canvas, new TextBlock { Text = picked[i], Foreground = Own(keys[i]) }, p.X, p.Y);
+                Centre(canvas, new TextBlock { Text = picked[i], Foreground = Ink(Own(keys[i])) }, p.X, p.Y);
             }
             root.Children.Add(canvas);
             Gap(root);
@@ -538,7 +552,7 @@ namespace CloudAvailability
         {
             var c = Charts.First(x => x.Key == key);
             var t = new TextBlock { Text = c.Name, FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 10) };
-            if (KindBrush(c.Kind, s) is Brush b) t.Foreground = b;
+            if (KindBrush(c.Kind, s) is SolidColorBrush b) t.Foreground = Ink(b);
             root.Children.Add(t);
         }
         private static void Heading(StackPanel root, string title) =>

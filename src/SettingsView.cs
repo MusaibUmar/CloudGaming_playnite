@@ -288,7 +288,7 @@ namespace CloudAvailability
                 Child = grid, Background = Card, BorderBrush = CardLine, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4),
                 Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 0, 0, 4), AllowDrop = true,
             };
-            card.SetBinding(OpacityProperty, new Binding("Available") { Converter = new AvailableOpacity() });
+            card.SetBinding(OpacityProperty, new Binding("Available") { Source = c, Converter = new AvailableOpacity() });  // the card sits outside the grid's DataContext
             handle.MouseLeftButtonDown += (_, e) => { DragDrop.DoDragDrop(card, c, DragDropEffects.Move); e.Handled = true; };
             card.DragOver += (_, e) => { card.BorderBrush = DropLine; e.Effects = DragDropEffects.Move; e.Handled = true; };
             card.DragLeave += (_, __) => card.BorderBrush = CardLine;
