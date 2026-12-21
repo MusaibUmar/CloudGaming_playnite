@@ -162,10 +162,12 @@ namespace CloudAvailability
         private string missing;  // null = available or unknown
         public bool Available => missing == null;
         public string Note => missing ?? "";
+        private bool offByCountry;  // switched off here because the country lacks it: back on when the country has it again
         public void SetMissing(string why)
         {
             missing = why;
-            if (why != null && On) On = false;
+            if (why != null && On) { On = false; offByCountry = true; }
+            else if (why == null && offByCountry) { On = true; offByCountry = false; }
             OnPropertyChanged(nameof(Available)); OnPropertyChanged(nameof(Note));
         }
         public void Refresh() { OnPropertyChanged(nameof(On)); OnPropertyChanged(nameof(Alerts)); OnPropertyChanged(nameof(CanAlert)); }

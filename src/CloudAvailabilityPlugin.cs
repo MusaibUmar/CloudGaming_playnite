@@ -98,7 +98,7 @@ namespace CloudAvailability
             };
             w.Show();
         }
-        public override void OnLibraryUpdated(OnLibraryUpdatedEventArgs args) => UpdateInBackground(force: true);
+        public override void OnLibraryUpdated(OnLibraryUpdatedEventArgs args) { if (S.SetupDone) UpdateInBackground(force: true); }  // before setup is saved: wait for it, not the defaults
 
         // Update() alone adds and removes this library's games, so a Playnite library update and our own run can't both add one.
         // Returning what's there keeps Playnite from marking them uninstalled.

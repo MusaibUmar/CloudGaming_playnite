@@ -113,6 +113,7 @@ namespace CloudAvailability
             panel.Children.Add(included);
             SubHeader("Bring your own game", null);
             panel.Children.Add(own);
+            Grid.SetIsSharedSizeScope(panel, true);  // service rows share one name-column width
             DataContextChanged += (_, __) => { lists = new[] { included, own }; FillServices(); };
         }
 
@@ -245,7 +246,7 @@ namespace CloudAvailability
         {
             var grid = new Grid { DataContext = c };
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(190) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, MinWidth = 190, SharedSizeGroup = "ServiceName" });  // fits the longest name in the theme's font
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
@@ -254,7 +255,7 @@ namespace CloudAvailability
             var on = new CheckBox { VerticalAlignment = VerticalAlignment.Center, Content = name };
             on.SetBinding(ToggleButton.IsCheckedProperty, new Binding("On") { Mode = BindingMode.TwoWay });
             on.SetBinding(IsEnabledProperty, new Binding("Available"));
-            var info = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Opacity = 0.65, TextTrimming = TextTrimming.CharacterEllipsis };
+            var info = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Opacity = 0.65, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(12, 0, 0, 0) };
             var note = new Run();
             note.SetBinding(Run.TextProperty, new Binding("Note") { Mode = BindingMode.OneWay });
             info.Inlines.Add(note);
