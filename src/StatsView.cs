@@ -159,7 +159,7 @@ namespace CloudAvailability
 
             draw["playable"] = () => { if (per.Count > 0) Playable(root, per); };
             draw["treemap"] = () => { if (per.Count > 0) Treemap(root, per); };
-            draw["pie_included"] = () => { if (all.Any(p => p.Plan.Count > 0)) Pie(root, "pie_included", per.Select(t => (t.s, all.Count(p => p.Plan.Contains(t.s)))), total: false, nameColour: Svc); };
+            draw["pie_included"] = () => { if (all.Any(p => p.Plan.Count > 0)) Pie(root, "pie_included", per.Select(t => (t.s, all.Count(p => p.Plan.Contains(t.s)))), total: false, nameColour: Svc, ownHues: true); };
             draw["flow"] = () => Flow(root, r.Rows.Where(chosen).ToList());
             draw["pie_library"] = () => { if (byLib.Any(t => t.Item2 > 0)) Pie(root, "pie_library", byLib.Select(t => (t.Item1, t.Item2)), nameColour: Lib); };
             draw["venn"] = () => Venn(root, all, r.Libraries().Select(kv => kv.Key).Where(l => !hidden.Contains(l)).ToList(), per.Select(t => t.s).ToList());
@@ -247,7 +247,8 @@ namespace CloudAvailability
 
         // Donut with a legend; at most 8 slices (the rest fold into "Other"), never a slice of 0.
         // Services: slices in the service's RGB colour, a shade lighter for each further service of that colour. Libraries: the other hues.
-        private void Pie(StackPanel root, string key, IEnumerable<(string name, int n)> values, bool total = true, Func<string, SolidColorBrush> nameColour = null)
+        // ownHues: the one exception to the RGB rule (user, 21 Dec): slices get distinct hues so same-colour services can be told apart; names stay RGB.
+        private void Pie(StackPanel root, string key, IEnumerable<(string name, int n)> values, bool total = true, Func<string, SolidColorBrush> nameColour = null, bool ownHues = false)
         {
             ChartHead(root, key);
             var pairs = values.Where(p => p.n > 0).OrderByDescending(p => p.n).ToList();
@@ -263,7 +264,7 @@ namespace CloudAvailability
             {
                 var (name, n) = pairs[i];
                 var sweep = n / sum * 2 * Math.PI;
-                var fill = new SolidColorBrush(nameColour == null || name == "Other" ? Others[i]
+                var fill = new SolidColorBrush(nameColour == null || ownHues || name == "Other" ? Others[i]
                     : Tint(nameColour(name).Color, Math.Min(0.6, 0.14 * pairs.Take(i).Count(q => nameColour(q.Item1).Color == nameColour(name).Color))));
                 canvas.Children.Add(new Path { Fill = fill, Data = Slice(r2, r2, r1, r2, a + gap, a + sweep - gap), ToolTip = $"{name}: {n:N0} ({Math.Round(100 * n / sum)}%)" });
                 a += sweep;
